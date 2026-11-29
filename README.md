@@ -45,7 +45,7 @@
 
   <!-- Technology Badges -->
   <p align="center">
-    <img src="https://img.shields.io/badge/PHP-8.4.28+-777BB4?logo=php&logoColor=white&style=for-the-badge" alt="PHP 8.4.28+"/>
+    <img src="https://img.shields.io/badge/PHP-8.4.28%2B%20%7C%208.5-777BB4?logo=php&logoColor=white&style=for-the-badge" alt="PHP 8.4.28+ or 8.5"/>
     <img src="https://img.shields.io/badge/Laravel-13-FF2D20?logo=laravel&logoColor=white&style=for-the-badge" alt="Laravel"/>
     <img src="https://img.shields.io/badge/Vue.js-3-4FC08D?logo=vue.js&logoColor=white&style=for-the-badge" alt="Vue 3"/>
     <img src="https://img.shields.io/badge/Vite-Latest-646CFF?logo=vite&logoColor=white&style=for-the-badge" alt="Vite"/>
@@ -266,7 +266,7 @@ OS Requirements: [System Requirements](https://v8coredocs.rconfig.com/getting-st
 
 **Supported OS:** Rocky Linux 8/9+ (recommended), CentOS 8/9+, RHEL 8/9+, Ubuntu 22.04+, Alma Linux 8/9+
 
-**Required Software:** PHP 8.4.28 or later, Composer 2.4+, Apache 2.4+, MySQL 5.7+/MariaDB 10.5+, Node.js 14.17+, Git 2.25+, Supervisor 4.2+
+**Required Software:** PHP 8.5 (installed by default) or PHP 8.4.28 or later, Composer 2.4+, Apache 2.4+, MySQL 5.7+/MariaDB 10.5+, Node.js 14.17+, Git 2.25+, Supervisor 4.2+
 
 ---
 
@@ -469,21 +469,22 @@ php artisan rconfig:clear-all
 php artisan rconfig:set-config-permissions
 ```
 
-### PHP 8.4 Update (8.4.28 or later required)
+### PHP Update (PHP 8.5, or 8.4.28 or later, required)
+The update scripts move PHP to 8.5 by default. Add `--php=8.4` to stay on, or move back to, PHP 8.4.
 ```bash
 # For CentOS/RHEL/Rocky:
 cd /home
 yum -y install wget
 wget https://dl.rconfig.com/downloads/php-updates/centos-php8-update.sh -O /home/centos-php8-update.sh
 chmod +x centos-php8-update.sh
-./centos-php8-update.sh
+./centos-php8-update.sh            # or: ./centos-php8-update.sh --php=8.4
 
 # For Ubuntu:
 cd /home
 sudo apt-get install wget
 wget https://dl.rconfig.com/downloads/php-updates/ubuntu-php8-update.sh -O /home/ubuntu-php8-update.sh
 chmod +x ubuntu-php8-update.sh
-./ubuntu-php8-update.sh
+./ubuntu-php8-update.sh            # or: ./ubuntu-php8-update.sh --php=8.4
 ```
 
 <p align="right">(<a href="#readme-top">⬆ back to top</a>)</p>

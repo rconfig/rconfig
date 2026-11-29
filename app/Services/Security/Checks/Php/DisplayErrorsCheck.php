@@ -50,13 +50,13 @@ class DisplayErrorsCheck extends AbstractSecurityCheck
 
         return SecurityCheckResult::warn(
             'php.ini should set ' . implode(', ', $wrong) . $this->php->sourceNote() . '.',
-            'Set ' . implode(', ', $wrong) . ' in php.ini (e.g. /etc/php.ini or /etc/php/8.4/fpm/php.ini), then restart PHP-FPM or Apache.',
+            'Set ' . implode(', ', $wrong) . ' in php.ini (e.g. /etc/php.ini or /etc/php/8.x/fpm/php.ini), then restart PHP-FPM or Apache.',
             $evidence,
         );
     }
 
     public function fixGuide(): string
     {
-        return 'Set display_errors = Off, display_startup_errors = Off and log_errors = On in php.ini (e.g. /etc/php.ini or /etc/php/8.4/fpm/php.ini), then restart PHP-FPM or Apache.';
+        return 'Set display_errors = Off, display_startup_errors = Off and log_errors = On in php.ini (e.g. /etc/php.ini or /etc/php/8.x/fpm/php.ini), then restart PHP-FPM or Apache.';
     }
 }
