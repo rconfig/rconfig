@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [8.3.2] - 2026-11-29
+
+Docker users get PHP 8.5 by pulling the new image. Bare-metal installs on PHP 8.2 or 8.3 must move to PHP 8.5 (or 8.4.28 or later) before upgrading.
+
+### Added
+- rConfig V8 Core now supports PHP 8.5.
+
+### Changed
+- The Docker image now runs PHP 8.5.
+- PHP 8.2 and 8.3 are no longer supported. PHP 8.4.28 or later, or PHP 8.5, is required.
+
+### Fixed
+- The Security Center PHP fix hints are no longer tied to PHP 8.4.
+
 ## [8.3.1] - 2026-11-26
 
 ### Added

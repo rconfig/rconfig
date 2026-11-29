@@ -10,3 +10,6 @@ storage/framework/views/*
 .env
 .env.*
 docker-compose*.yml
+# Built inside the image. A dev checkout's copies hold dev-only packages and providers.
+vendor
+bootstrap/cache/*.php
