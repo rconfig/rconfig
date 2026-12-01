@@ -23,7 +23,15 @@ const props = defineProps({
 	editId: Number,
 });
 
+/**
+ * This dialog stays mounted inside the category picker on the device form, so
+ * the shortcut must only save when the dialog is actually open.
+ */
 function handleKeyDown(event) {
+	if (!isDialogOpen("DialogNewCommandGroups")) {
+		return;
+	}
+
 	if (event.ctrlKey && event.key === "Enter") {
 		saveDialog();
 	}
