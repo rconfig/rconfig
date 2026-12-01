@@ -26,7 +26,7 @@ class Task extends BaseModel
     protected function viewUrl(): Attribute
     {
         return Attribute::make(
-            get: fn () => '/scheduled-tasks',
+            get: fn () => '/tasks',
         );
     }
 

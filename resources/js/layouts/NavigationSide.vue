@@ -189,7 +189,7 @@ const toggleFavorite = (viewId) => {
 								<router-link
 									to="/tasks"
 									class="transition ease-in-out delay-150 flex items-center mb-[0.1rem] text-sm rounded-md cursor-pointer hover:bg-rcgray-600"
-									:class="{ 'active-nav': $route.name === 'scheduled-tasks' }"
+									:class="{ 'active-nav': $route.name === 'tasks' }"
 								>
 									<RcIcon name="tasks" />
 									<div class="p-1 ml-2 text-left text-gray-200">

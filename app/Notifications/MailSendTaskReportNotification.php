@@ -41,7 +41,7 @@ class MailSendTaskReportNotification extends Notification
                     'task_desc' => $this->report_data->task->task_desc,
                     'start_time' => $this->report_data->start_time,
                     'seconds' => $this->report_data->end_time->diffInSeconds($this->report_data->start_time),
-                    'url' => url('/scheduled-tasks'),
+                    'url' => url('/tasks'),
                 ]);
 
         if (is_readable($this->report_data->report_path)) {
