@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [8.3.3] - 2026-12-01
+
 ### Fixed
 - Pressing Ctrl+Enter to save a device no longer shows a false "Failed to save vendor" error (#402).
 - Task emails now link to the Tasks page instead of a missing page (#403).
