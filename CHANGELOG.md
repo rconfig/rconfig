@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Pressing Ctrl+Enter to save a device no longer shows a false "Failed to save vendor" error (#402).
+- Task emails now link to the Tasks page instead of a missing page (#403).
+- Download task reports now include devices whose download takes longer than about a minute (#404).
+
 ## [8.3.2] - 2026-11-29
 
 Docker users get PHP 8.5 by pulling the new image. Bare-metal installs on PHP 8.2 or 8.3 must move to PHP 8.5 (or 8.4.28 or later) before upgrading.

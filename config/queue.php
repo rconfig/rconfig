@@ -66,7 +66,15 @@ return [
             'driver' => 'redis',
             'connection' => 'default',
             'queue' => env('REDIS_QUEUE', 'default'),
-            'retry_after' => 65,
+            /*
+             * Must stay above every Horizon supervisor timeout (the download
+             * supervisor allows 86400s, since TaskDownloadRun waits for a whole
+             * task batch). If it is lower, a job still running is handed to a
+             * second worker, which fails it on tries=1 while the first copy
+             * carries on, so the task report is sent without it (#404).
+             * Kept out of .env on purpose: existing installs carry a stale value.
+             */
+            'retry_after' => 90000,
             'block_for' => null,
             'after_commit' => false,
         ],
