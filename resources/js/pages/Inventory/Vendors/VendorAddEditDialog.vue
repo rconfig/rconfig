@@ -19,7 +19,15 @@ const props = defineProps({
 	editId: Number,
 });
 
+/**
+ * This dialog stays mounted inside the vendor picker on the device form, so the
+ * shortcut must only save when the dialog is actually open (#402).
+ */
 function handleKeyDown(event) {
+	if (!isDialogOpen("DialogNewVendor")) {
+		return;
+	}
+
 	if (event.ctrlKey && event.key === "Enter") {
 		saveDialog();
 	}

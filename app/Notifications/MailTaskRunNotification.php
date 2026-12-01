@@ -38,7 +38,7 @@ class MailTaskRunNotification extends Notification
                         'task_desc' => $this->task['task_desc'],
                         'start_time' => Carbon::now()->format('M d, Y G:iA'),
                         'seconds' => $this->seconds,
-                        'url' => url('/scheduled-tasks'),
+                        'url' => url('/tasks'),
                     ]
                 );
         } catch (\Exception $exception) {

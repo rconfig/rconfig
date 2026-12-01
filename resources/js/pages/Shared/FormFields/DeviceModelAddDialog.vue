@@ -24,7 +24,15 @@ const props = defineProps({
 	},
 });
 
+/**
+ * This dialog is mounted whenever the model picker popover is open, so the
+ * shortcut must only save when the dialog itself is open (#402).
+ */
 function handleKeyDown(event) {
+	if (!isDialogOpen("DialogDeviceModelAdd")) {
+		return;
+	}
+
 	if (event.ctrlKey && event.key === "Enter") {
 		saveDialog();
 	}
