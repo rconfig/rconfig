@@ -41,7 +41,15 @@ const props = defineProps({
 	},
 });
 
+/**
+ * This dialog stays mounted inside the credentials picker on the device form,
+ * so the shortcut must only save when the dialog is actually open.
+ */
 function handleKeyDown(event) {
+	if (!isDialogOpen("DialogNewCred")) {
+		return;
+	}
+
 	if (event.ctrlKey && event.key === "Enter") {
 		saveDialog();
 	}

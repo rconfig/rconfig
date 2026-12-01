@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Ctrl+Enter in a new vendor, model, category or credential dialog no longer also saves the device form behind it.
+- Ctrl+Enter on the device form no longer also submits the hidden category and credential dialogs.
+
 ## [8.3.3] - 2026-12-01
 
 ### Fixed
