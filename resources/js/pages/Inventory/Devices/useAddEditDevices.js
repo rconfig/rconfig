@@ -3,6 +3,13 @@ import { ref, onMounted, onUnmounted } from "vue";
 import { useToaster } from "@/composables/useToaster";
 import { useDialogStore } from "@/stores/dialogActions";
 
+/**
+ * Add dialogs the device form's pickers can open on top of it.
+ *
+ * @type {string[]}
+ */
+export const NESTED_ADD_DIALOGS = ["DialogNewVendor", "DialogDeviceModelAdd", "DialogNewCommandGroups", "DialogNewCred"];
+
 export function useAddEditDevices(editId, emit, isClone) {
 	const dialogStore = useDialogStore();
 	const isLoading = ref(false);
@@ -73,7 +80,15 @@ export function useAddEditDevices(editId, emit, isClone) {
 		window.removeEventListener("keydown", handleKeyDown);
 	});
 
+	/**
+	 * Ctrl+Enter inside a nested add dialog (vendor, model, category, credential)
+	 * belongs to that dialog, so the device form must not also save.
+	 */
 	function handleKeyDown(event) {
+		if (NESTED_ADD_DIALOGS.some((name) => isDialogOpen(name))) {
+			return;
+		}
+
 		if (event.ctrlKey && event.key === "Enter") {
 			saveDialog();
 		}
