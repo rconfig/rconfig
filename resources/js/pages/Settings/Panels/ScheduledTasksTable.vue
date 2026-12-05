@@ -1,11 +1,13 @@
 <script setup>
-import { ref, onMounted } from "vue";
+import { ref, onMounted, inject } from "vue";
 import axios from "axios";
 import cronstrue from "cronstrue";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import RcBadge from "@/pages/Shared/Badges/RcBadge.vue";
 import { CalendarX } from "lucide-vue-next";
+
+const formatters = inject("formatters");
 
 // State
 const tasks = ref([]);
@@ -102,11 +104,10 @@ const truncateCommand = (command, maxLength = 60) => {
 
 // Format next run date
 const formatNextRun = (dateString) => {
-	try {
-		return new Date(dateString).toLocaleString();
-	} catch {
+	if (!dateString || Number.isNaN(new Date(dateString).getTime())) {
 		return dateString;
 	}
+	return formatters.formatTime(dateString);
 };
 
 // Load data on component mount

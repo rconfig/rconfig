@@ -209,7 +209,7 @@ test('setting locale only affects the caller', function () {
 
     $this->actingAs($this->standardUser)->postJson(
         '/api/user/' . $this->admin->id . '/setLocale',
-        ['locale' => 'fr', 'datestyle' => 'd/m/Y', 'timestyle' => 'H:i']
+        ['locale' => 'fr', 'datestyle' => 'DD/MM/YYYY', 'timestyle' => '12']
     )->assertSuccessful();
 
     $this->admin->refresh();

@@ -212,7 +212,7 @@ onMounted(() => {
 								/>
 							</TableCell>
 							<TableCell class="text-start">
-								{{ row.created_at }}
+								{{ formatters.formatTime(row.created_at) }}
 							</TableCell>
 							<!-- ACTIONS MENU -->
 							<TableCell class="text-start">

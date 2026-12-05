@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- The profile's Time & Locale settings now show the saved values and no longer reset untouched preferences (#410).
+- Dates across the app now follow each user's chosen date format and 12 or 24 hour clock (#410).
+
 ## [8.3.4] - 2026-12-01
 
 ### Fixed

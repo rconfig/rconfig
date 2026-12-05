@@ -79,7 +79,7 @@ function confirmDelete(token) {
 							{{ token.api_token_status ? "Active" : "Disabled" }}
 						</Badge>
 					</TableCell>
-					<TableCell>{{ token.created_at }}</TableCell>
+					<TableCell>{{ $formatters.formatTime(token.created_at) }}</TableCell>
 					<TableCell class="text-right">
 						<Button
 							variant="ghost"

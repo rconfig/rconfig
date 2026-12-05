@@ -184,7 +184,7 @@ const { selectedRows, selectAll, toggleSelectAll, toggleSelectRow } = useRowSele
 								{{ row.ip }}
 							</TableCell>
 							<TableCell class="text-start">
-								{{ row.created_at }}
+								{{ $formatters.formatTime(row.created_at) }}
 							</TableCell>
 							<TableCell>
 								<UserActivityLogsTableHoverCard :log="row">
