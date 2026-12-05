@@ -1,5 +1,5 @@
 <script setup>
-import { onMounted, computed } from "vue";
+import { onMounted, computed, inject } from "vue";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -12,12 +12,13 @@ import { ArrowUpCircle, CheckCircle2, AlertTriangle, RefreshCw, Github, BookOpen
 
 const { currentVersion, latestVersion, updateAvailable, latestUrl, reachable, checked, lastCheckedAt, consecutiveFailures, lastError, loading, hasFetched, fetchVersionStatus } = useVersionCheck();
 const { toastSuccess, toastError } = useToaster();
+const formatters = inject("formatters");
 
 const lastCheckedLabel = computed(() => {
 	if (!lastCheckedAt.value) {
 		return "Not checked yet";
 	}
-	return new Date(lastCheckedAt.value).toLocaleString();
+	return formatters.formatTime(lastCheckedAt.value);
 });
 
 // Standard (bare metal / git) update procedure, derived from the V8 Core docs update process page.

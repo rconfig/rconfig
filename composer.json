@@ -2,7 +2,7 @@
     "name": "rconfig/rconfig",
     "type": "project",
     "description": "rConfig V8 Core",
-    "version": "8.3.4",
+    "version": "8.3.5",
     "keywords": [
         "framework",
         "laravel"

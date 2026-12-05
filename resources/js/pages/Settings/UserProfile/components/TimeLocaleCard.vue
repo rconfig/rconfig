@@ -56,7 +56,7 @@ onMounted(() => {
 					</div>
 					<div>
 						<CardTitle class="text-xl font-semibold text-gray-900 dark:text-white">
-							Time & Locale {{ selectedLocale }}
+							Time & Locale
 						</CardTitle>
 						<CardDescription class="text-gray-500 dark:text-gray-400">
 							Customize your regional and time preferences
@@ -90,13 +90,13 @@ onMounted(() => {
 								<div class="flex items-center space-x-2 border-b border-gray-200 dark:border-gray-700">
 									<div class="w-1 h-4 bg-blue-400 rounded-full"></div>
 									<h4 class="text-sm font-medium text-gray-700 dark:text-gray-300">
-										Timezone
+										Locale
 									</h4>
 								</div>
 								<div class="pl-3 space-y-2">
 									<Select v-model="selectedLocale">
-										<SelectTrigger id="timezone">
-											<SelectValue placeholder="Select timezone" />
+										<SelectTrigger id="locale">
+											<SelectValue placeholder="Select locale" />
 										</SelectTrigger>
 										<SelectContent>
 											<SelectItem

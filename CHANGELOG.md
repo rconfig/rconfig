@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [8.3.5] - 2026-12-05
+
+### Fixed
+- Time & Locale profile settings now save and show correctly, and dates follow each user's chosen format (#410).
+
 ## [8.3.4] - 2026-12-01
 
 ### Fixed

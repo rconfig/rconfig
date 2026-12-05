@@ -111,13 +111,19 @@ class UserController extends ApiBaseController
      * Set locale and date preferences for the authenticated user.
      *
      * The {userid} route segment is ignored, as with setNotificationStatus().
+     * Only the fields sent are changed, so a request for one preference cannot
+     * reset the others (#410).
      */
     public function setLocale($userid, Request $request)
     {
+        $validated = $request->validate([
+            'locale' => ['sometimes', 'required', 'string', 'max:10', 'regex:/^[A-Za-z]{2,3}(_[A-Za-z0-9]{2,4})?$/'],
+            'datestyle' => ['sometimes', 'required', 'string', 'in:MM/DD/YYYY,DD/MM/YYYY,YYYY-MM-DD'],
+            'timestyle' => ['sometimes', 'required', 'string', 'in:12,24'],
+        ]);
+
         $user = Auth::user();
-        $user->locale = $request->input('locale');
-        $user->datestyle = $request->input('datestyle');
-        $user->timestyle = $request->input('timestyle');
+        $user->fill($validated);
         $user->save();
 
         return response()->json(['status' => 'success']);

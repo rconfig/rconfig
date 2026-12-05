@@ -12,6 +12,7 @@
 <meta name="user-role" content="{{ optional(Auth::user())->role }}">
 <meta name="is_demo" content="false">
 <meta name="user-datestyle" content="{{ optional(Auth::user())->datestyle }}">
+<meta name="user-timestyle" content="{{ optional(Auth::user())->timestyle }}">
 <meta name="server-display-color" content="{{ config('rConfig.server_display_color', '#007bff') }}">  
 <meta name="server-display-name" content="{{ config('rConfig.server_display_name', '') }}">
 <meta name="server-display-size" content="{{ config('rConfig.server_display_size', 'lg') }}">  

@@ -4,6 +4,7 @@ import { RangeCalendar } from "@/components/ui/range-calendar";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { CalendarDays, X } from "lucide-vue-next";
+import { displayPreferences } from "@/composables/useDisplayPreferences";
 
 const emit = defineEmits(["update:startDate", "update:endDate", "clear"]);
 
@@ -65,7 +66,10 @@ const formatDisplayDate = (date, options = {}) => {
 		return "";
 	}
 
-	return dateObj.toLocaleDateString("en-US", {
+	// Day before month for DD/MM/YYYY users ("5 Dec"), otherwise "Dec 5".
+	const locale = displayPreferences.datestyle === "DD/MM/YYYY" ? "en-GB" : "en-US";
+
+	return dateObj.toLocaleDateString(locale, {
 		month: "short",
 		day: "numeric",
 		year: options.includeYear ? "numeric" : undefined,

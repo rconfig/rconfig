@@ -1,0 +1,1 @@
+import{V as e,_ as t,wt as n}from"./vue.esm-bundler-LCQTTlLr.js";import{Dn as r}from"./app-DQjMLgg3.js";var i={__name:`AgentLogIcon`,props:{height:{type:Number,default:24},width:{type:Number,default:24}},setup(i){return(a,o)=>(e(),t(n(r),{width:i.width,height:i.height,class:`text-blue-400`},null,8,[`width`,`height`]))}};export{i as default};

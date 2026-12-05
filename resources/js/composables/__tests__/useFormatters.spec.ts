@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { computed, reactive } from "vue";
 
 // @ts-ignore — composable is JS, no type declarations
 import { useFormatters } from "../useFormatters";
@@ -348,6 +349,128 @@ describe("useFormatters", () => {
 			vi.spyOn(console, "error").mockImplementation(() => {});
 			expect(cronToHuman("not a cron")).toBe("Invalid cron expression");
 			vi.restoreAllMocks();
+		});
+	});
+});
+
+// ---------------------------------------------------------------------------
+// User display preferences (#410). Ported from Pro, plus Core's reactive store.
+// ---------------------------------------------------------------------------
+
+const PREFERENCES_US = { locale: "en_US", datestyle: "MM/DD/YYYY", timestyle: "24" };
+const PREFERENCES_GB = { locale: "en_GB", datestyle: "DD/MM/YYYY", timestyle: "24" };
+const PREFERENCES_ISO = { locale: "en_US", datestyle: "YYYY-MM-DD", timestyle: "24" };
+const PREFERENCES_12HR = { locale: "en_US", datestyle: "MM/DD/YYYY", timestyle: "12" };
+
+/** Strip directional marks some Intl implementations inject. */
+function clean(str: string): string {
+	return str.replace(/[‎‏‪-‮]/g, "");
+}
+
+describe("useFormatters with user preferences", () => {
+	describe("date format", () => {
+		it("MM/DD/YYYY puts the month first", () => {
+			const { formatDateOnly, formatTime } = useFormatters(PREFERENCES_US);
+			expect(clean(formatDateOnly(TEST_TIMESTAMP))).toBe("6/5/2026");
+			expect(clean(formatTime(TEST_TIMESTAMP))).toContain("6/5/2026");
+		});
+
+		it("DD/MM/YYYY puts the day first", () => {
+			const { formatDateOnly, formatTime } = useFormatters(PREFERENCES_GB);
+			expect(clean(formatDateOnly(TEST_TIMESTAMP))).toBe("05/06/2026");
+			expect(clean(formatTime(TEST_TIMESTAMP))).toContain("05/06/2026");
+		});
+
+		it("YYYY-MM-DD uses ISO order", () => {
+			const { formatDateOnly, formatTime } = useFormatters(PREFERENCES_ISO);
+			expect(clean(formatDateOnly(TEST_TIMESTAMP))).toBe("2026-06-05");
+			expect(clean(formatTime(TEST_TIMESTAMP))).toContain("2026-06-05");
+		});
+
+		it("formatTime with dateOnly omits the time", () => {
+			const { formatTime } = useFormatters(PREFERENCES_GB);
+			expect(clean(formatTime(TEST_TIMESTAMP, true))).toBe("05/06/2026");
+		});
+
+		it("the legacy 'short' default falls back to the user's locale", () => {
+			const { formatDateOnly } = useFormatters({ locale: "en_GB", datestyle: "short", timestyle: "short" });
+			expect(clean(formatDateOnly(TEST_TIMESTAMP))).toBe("05/06/2026");
+		});
+	});
+
+	describe("time format", () => {
+		it("24 hour has no AM or PM", () => {
+			const { formatTimeOnly, formatTime } = useFormatters(PREFERENCES_US);
+			expect(clean(formatTimeOnly(TEST_TIMESTAMP))).not.toMatch(/AM|PM/i);
+			expect(clean(formatTime(TEST_TIMESTAMP))).not.toMatch(/AM|PM/i);
+		});
+
+		it("12 hour shows AM or PM", () => {
+			const { formatTimeOnly, formatTime } = useFormatters(PREFERENCES_12HR);
+			expect(clean(formatTimeOnly(TEST_TIMESTAMP))).toMatch(/AM|PM/i);
+			expect(clean(formatTime(TEST_TIMESTAMP))).toMatch(/AM|PM/i);
+		});
+
+		it("defaults to 24 hour when no time format is set", () => {
+			const { formatTimeOnly } = useFormatters({ locale: "en_US", datestyle: "MM/DD/YYYY" });
+			expect(clean(formatTimeOnly(TEST_TIMESTAMP))).not.toMatch(/AM|PM/i);
+		});
+	});
+
+	describe("locale handling", () => {
+		it.each(["en_US", "en-US", null, undefined, "", "not a locale!"])("does not throw for locale %s", (locale) => {
+			const { formatTime, formatTimeOnly } = useFormatters({ locale, datestyle: "short" });
+			expect(() => formatTime(TEST_TIMESTAMP)).not.toThrow();
+			expect(() => formatTimeOnly(TEST_TIMESTAMP)).not.toThrow();
+		});
+	});
+
+	describe("formatCompactTime", () => {
+		it("returns -- for empty or invalid input", () => {
+			const { formatCompactTime } = useFormatters(PREFERENCES_US);
+			expect(formatCompactTime(null)).toBe("--");
+			expect(formatCompactTime("not-a-date")).toBe("--");
+		});
+
+		it("puts the month first for MM/DD/YYYY and YYYY-MM-DD", () => {
+			expect(clean(useFormatters(PREFERENCES_US).formatCompactTime(TEST_TIMESTAMP))).toMatch(/^Jun 5/);
+			expect(clean(useFormatters(PREFERENCES_ISO).formatCompactTime(TEST_TIMESTAMP))).toMatch(/^Jun 5/);
+		});
+
+		it("puts the day first for DD/MM/YYYY", () => {
+			expect(clean(useFormatters(PREFERENCES_GB).formatCompactTime(TEST_TIMESTAMP))).toMatch(/^5 Jun/);
+		});
+
+		it("follows the time format", () => {
+			expect(clean(useFormatters(PREFERENCES_US).formatCompactTime(TEST_TIMESTAMP))).not.toMatch(/AM|PM/i);
+			expect(clean(useFormatters(PREFERENCES_12HR).formatCompactTime(TEST_TIMESTAMP))).toMatch(/AM|PM/i);
+		});
+	});
+
+	describe("reactive preferences", () => {
+		it("uses new preferences on the next call without being recreated", () => {
+			const preferences = reactive({ ...PREFERENCES_US });
+			const { formatDateOnly, formatTimeOnly } = useFormatters(preferences);
+
+			expect(clean(formatDateOnly(TEST_TIMESTAMP))).toBe("6/5/2026");
+
+			preferences.datestyle = "DD/MM/YYYY";
+			preferences.timestyle = "12";
+
+			expect(clean(formatDateOnly(TEST_TIMESTAMP))).toBe("05/06/2026");
+			expect(clean(formatTimeOnly(TEST_TIMESTAMP))).toMatch(/AM|PM/i);
+		});
+
+		it("re-runs a computed that formats a date when the preferences change", () => {
+			const preferences = reactive({ ...PREFERENCES_US });
+			const { formatDateOnly } = useFormatters(preferences);
+			const label = computed(() => clean(formatDateOnly(TEST_TIMESTAMP)));
+
+			expect(label.value).toBe("6/5/2026");
+
+			preferences.datestyle = "YYYY-MM-DD";
+
+			expect(label.value).toBe("2026-06-05");
 		});
 	});
 });

@@ -1,7 +1,7 @@
 <script setup>
 import { GripVertical } from "lucide-vue-next";
 import { useRouter } from "vue-router";
-import { computed } from "vue";
+import { computed, inject } from "vue";
 
 const props = defineProps({
 	latestDevices: {
@@ -19,6 +19,7 @@ const props = defineProps({
 });
 
 const router = useRouter();
+const formatters = inject("formatters");
 
 const devices = computed(() => {
 	return props.latestDevices?.data || [];
@@ -32,8 +33,7 @@ const navigateToDevice = (deviceId) => {
 
 const formatDate = (dateString) => {
 	if (!dateString) return 'N/A';
-	const date = new Date(dateString);
-	return date.toLocaleDateString() + ' ' + date.toLocaleTimeString();
+	return formatters.formatTime(dateString);
 };
 </script>
 

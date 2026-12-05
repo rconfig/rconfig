@@ -11,7 +11,12 @@
 
 import cronstrue from "cronstrue";
 
-export function useFormatters() {
+/**
+ * @param {{ locale?: string, datestyle?: string, timestyle?: string }} userPreferences
+ *   The user's display preferences. app.js passes the shared reactive store from
+ *   useDisplayPreferences, so dates re-render when the profile is saved.
+ */
+export function useFormatters(userPreferences = {}) {
 	/**
 	 * ===========================
 	 * TEXT FORMATTING FUNCTIONS
@@ -136,17 +141,96 @@ export function useFormatters() {
 	function formatTime(timestamp, dateOnly = false) {
 		if (!timestamp) return "--";
 		const date = new Date(timestamp);
-		return dateOnly ? date.toLocaleDateString() : date.toLocaleString();
+		return applyDateFormat(date, dateOnly);
 	}
 
 	function formatDateOnly(timestamp) {
 		if (!timestamp) return "--";
-		return new Date(timestamp).toLocaleDateString();
+		return applyDateFormat(new Date(timestamp), true);
 	}
 
 	function formatTimeOnly(timestamp) {
 		if (!timestamp) return "--";
-		return new Date(timestamp).toLocaleTimeString();
+		return new Date(timestamp).toLocaleTimeString(normalizeLocale(userPreferences.locale), {
+			hour: "2-digit",
+			minute: "2-digit",
+			second: "2-digit",
+			hour12: resolveTimestyle() === "12",
+		});
+	}
+
+	/**
+	 * Compact date + time (no year) for tight UI like dashboard cards
+	 * @param {string|Date} timestamp - Timestamp to format
+	 * @returns {string} e.g. "Jun 5, 10:25" or "5 Jun, 10:25 AM"
+	 */
+	function formatCompactTime(timestamp) {
+		if (!timestamp) return "--";
+		const date = new Date(timestamp);
+		if (Number.isNaN(date.getTime())) return "--";
+
+		// No year in this format, so YYYY-MM-DD shares en-US's month-before-day order
+		const resolvedLocale = userPreferences.datestyle === "DD/MM/YYYY" ? "en-GB" : "en-US";
+
+		return new Intl.DateTimeFormat(resolvedLocale, {
+			month: "short",
+			day: "numeric",
+			hour: "numeric",
+			minute: "2-digit",
+			hour12: resolveTimestyle() === "12",
+		}).format(date);
+	}
+
+	/**
+	 * Convert a stored locale such as en_GB to a BCP 47 tag the Intl API accepts.
+	 * Anything Intl rejects falls back to the browser's language rather than throwing.
+	 * @param {string|undefined} locale
+	 * @returns {string|undefined}
+	 */
+	function normalizeLocale(locale) {
+		if (!locale) return undefined;
+		const tag = String(locale).replace("_", "-");
+		try {
+			return Intl.DateTimeFormat.supportedLocalesOf(tag).length ? tag : undefined;
+		} catch {
+			return undefined;
+		}
+	}
+
+	/**
+	 * @returns {"12"|"24"} The user's clock, 24 hour unless they chose 12.
+	 */
+	function resolveTimestyle() {
+		return userPreferences.timestyle === "12" ? "12" : "24";
+	}
+
+	/**
+	 * Format a date in the user's chosen date order and clock.
+	 * Each date format maps to a locale that produces that order; an unknown
+	 * value (such as the legacy column default 'short') uses the user's locale.
+	 * @param {Date} date
+	 * @param {boolean} dateOnly
+	 * @returns {string}
+	 */
+	function applyDateFormat(date, dateOnly = false) {
+		const localeMap = {
+			"MM/DD/YYYY": "en-US", // 12/25/2024
+			"DD/MM/YYYY": "en-GB", // 25/12/2024
+			"YYYY-MM-DD": "sv-SE", // 2024-12-25
+		};
+
+		const resolvedLocale = localeMap[userPreferences.datestyle] ?? normalizeLocale(userPreferences.locale);
+
+		if (dateOnly) return date.toLocaleDateString(resolvedLocale);
+
+		const datePart = date.toLocaleDateString(resolvedLocale);
+		const timePart = date.toLocaleTimeString(resolvedLocale, {
+			hour12: resolveTimestyle() === "12",
+			hour: "2-digit",
+			minute: "2-digit",
+			second: "2-digit",
+		});
+		return `${datePart} ${timePart}`;
 	}
 
 	/**
@@ -407,6 +491,7 @@ export function useFormatters() {
 		formatTime,
 		formatDateOnly,
 		formatTimeOnly,
+		formatCompactTime,
 		formatDuration,
 		formatSnippetCode,
 		timeFrom,
