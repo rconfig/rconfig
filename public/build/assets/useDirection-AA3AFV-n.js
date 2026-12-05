@@ -1,0 +1,1 @@
+import{_ as e}from"./app-DQjMLgg3.js";import{h as t,ht as n}from"./vue.esm-bundler-LCQTTlLr.js";function r(r){let i=e({dir:n(`ltr`)});return t(()=>r?.value||i.dir?.value||`ltr`)}export{r as t};
