@@ -7,6 +7,7 @@ use App\Models\TrackedJob;
 use App\Observers\DeviceObserver;
 use App\Services\Email\MailConfigService;
 use Barryvdh\LaravelIdeHelper\IdeHelperServiceProvider;
+use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Contracts\Mail\Factory as MailFactory;
 use Illuminate\Http\Request;
@@ -65,6 +66,7 @@ class AppServiceProvider extends ServiceProvider
     {
         $this->registerIdeHelper();
         $this->configureHttps();
+        $this->configurePasswordResetUrl();
         $this->runObservers();
         $this->logViewerAuthCheck();
         $this->configureQueueLogging();
@@ -96,6 +98,23 @@ class AppServiceProvider extends ServiceProvider
     protected function ideHelperProvider(): string
     {
         return IdeHelperServiceProvider::class;
+    }
+
+    /**
+     * Build the password reset link from APP_URL, never from the request.
+     *
+     * The stock notification uses url(), which takes its host from the Host header of the
+     * anonymous request that asked for the reset. Anyone could then send a genuine reset
+     * email whose link points at their own server and collect the token.
+     */
+    protected function configurePasswordResetUrl(): void
+    {
+        ResetPassword::createUrlUsing(function (object $notifiable, string $token): string {
+            return rtrim((string) config('app.url'), '/') . route('password.reset', [
+                'token' => $token,
+                'email' => $notifiable->getEmailForPasswordReset(),
+            ], false);
+        });
     }
 
     protected function configureHttps(): void

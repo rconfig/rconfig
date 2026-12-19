@@ -83,3 +83,71 @@ test('email is a valid email', function () {
     $response->assertRedirect(passwordEmailGetRoute());
     $response->assertSessionHasErrors('email');
 });
+
+/**
+ * Request a reset for a new user with the given headers and return the link in the email.
+ *
+ * @param  array<string, string>  $headers
+ */
+function resetLinkMailedFor(object $test, array $headers = []): string
+{
+    $test->withoutMiddleware();
+    Notification::fake();
+    $user = User::factory()->create(['email' => 'victim@example.com']);
+
+    $test->withHeaders($headers)->post(passwordEmailPostRoute(), ['email' => 'victim@example.com']);
+
+    $link = null;
+    Notification::assertSentTo($user, ResetPassword::class, function (ResetPassword $notification) use ($user, &$link) {
+        $link = $notification->toMail($user)->actionUrl;
+
+        return true;
+    });
+
+    return $link;
+}
+
+test('reset link uses APP_URL when the request carries a spoofed Host header', function () {
+    config(['app.url' => 'https://rconfig.example.test']);
+
+    $link = resetLinkMailedFor($this, ['Host' => 'attacker.example']);
+
+    expect($link)->toStartWith('https://rconfig.example.test/password/reset/')
+        ->and($link)->toContain('email=victim%40example.com')
+        ->and($link)->not->toContain('attacker.example');
+});
+
+test('reset link ignores a spoofed Host header with a port', function () {
+    config(['app.url' => 'https://rconfig.example.test']);
+
+    $link = resetLinkMailedFor($this, ['Host' => 'attacker.example:8443']);
+
+    expect($link)->toStartWith('https://rconfig.example.test/password/reset/')
+        ->and($link)->not->toContain('attacker.example');
+});
+
+test('reset link ignores X-Forwarded-Host', function () {
+    config(['app.url' => 'https://rconfig.example.test']);
+
+    $link = resetLinkMailedFor($this, ['X-Forwarded-Host' => 'attacker.example']);
+
+    expect($link)->toStartWith('https://rconfig.example.test/password/reset/')
+        ->and($link)->not->toContain('attacker.example');
+});
+
+test('reset link keeps a path in APP_URL and drops its trailing slash', function () {
+    config(['app.url' => 'https://rconfig.example.test/rconfig/']);
+
+    $link = resetLinkMailedFor($this, ['Host' => 'attacker.example']);
+
+    expect($link)->toStartWith('https://rconfig.example.test/rconfig/password/reset/');
+});
+
+test('reset link token in the email matches the stored token', function () {
+    config(['app.url' => 'https://rconfig.example.test']);
+
+    $link = resetLinkMailedFor($this, ['Host' => 'attacker.example']);
+    $token = basename(parse_url($link, PHP_URL_PATH));
+
+    expect(Hash::check($token, DB::table('password_resets')->where('email', 'victim@example.com')->value('token')))->toBeTrue();
+});
