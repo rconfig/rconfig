@@ -6,6 +6,7 @@ use App\DataTransferObjects\StoreDeviceDTO;
 use App\Rules\CategoryHasCommands;
 use App\Rules\DeviceCredIdIsValid;
 use App\Rules\DeviceIpIsValid;
+use App\Rules\DeviceNameIsPathSafe;
 use Illuminate\Foundation\Http\FormRequest;
 
 class StoreDeviceRequest extends FormRequest
@@ -52,7 +53,7 @@ class StoreDeviceRequest extends FormRequest
         // dd($this->request);
         if ($this->getMethod() == 'POST') {
             $rules = [
-                'device_name' => 'required|unique:devices|min:5|max:255|regex:/^\S*$/u',
+                'device_name' => ['required', 'unique:devices', 'min:5', 'max:255', 'regex:/^\S*$/u', new DeviceNameIsPathSafe],
                 'device_ip' => new DeviceIpIsValid,
                 'device_port_override' => 'nullable|integer|min:1|max:65535',
                 'device_vendor' => 'required',
@@ -65,9 +66,12 @@ class StoreDeviceRequest extends FormRequest
             ];
         }
 
-        if ($this->getMethod() == 'PATCH') {
+        /**
+         * Route::resource() sends PUT to update() as well as PATCH, so both get the update rules.
+         */
+        if (in_array($this->getMethod(), ['PATCH', 'PUT'], true)) {
             $rules = [
-                'device_name' => 'required|min:5|max:255|regex:/^\S*$/u',
+                'device_name' => ['required', 'min:5', 'max:255', 'regex:/^\S*$/u', new DeviceNameIsPathSafe],
                 'device_ip' => new DeviceIpIsValid,
                 'device_port_override' => 'nullable',
                 'device_vendor' => 'required',

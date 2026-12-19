@@ -5,7 +5,14 @@ All notable changes to rConfig v8 Core are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [8.3.6] - 2026-12-19
+
+### Security
+- Only Admin accounts can change the email settings or send test emails and notifications.
+- The timezone setting now validates every update, and `env:set` refuses values that could add lines to `.env`.
+- Password reset links are now built from `APP_URL`, not from the request's Host header.
+- Device names can no longer contain slashes or `..`, and configs are never saved outside the config data directory.
+- PUT updates are now validated the same way as PATCH on every API endpoint that accepts them.
 
 ## [8.3.5] - 2026-12-05
 

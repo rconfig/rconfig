@@ -6,9 +6,9 @@ Route::prefix('settings')->group(function () {
     Route::resource('/settings', 'SettingBannerController')->only(['show']);
     Route::resource('/banner', 'SettingBannerController')->only(['show', 'update']);
     Route::resource('/timezone', 'SettingTimezoneController')->only(['show', 'update']);
-    /* SMTP settings. Changing or testing them is Admin only; the form still loads for every user. */
-    Route::resource('/email', 'SettingEmailController')->only(['show']);
-    Route::resource('/email', 'SettingEmailController')->only(['update'])->middleware('admin');
+    /* Changing the mail server is Admin only: it carries every mail rConfig sends, password resets included. */
+    Route::resource('/email', 'SettingEmailController')->only(['show', 'update'])
+        ->middlewareFor('update', 'admin');
     Route::post('/credentials/delete-many', 'DeviceCredentialsController@deleteMany');
     Route::resource('/defaultcred', 'SettingDeviceCredController')->only(['show', 'update']);
     Route::resource('/credentials', 'DeviceCredentialsController');

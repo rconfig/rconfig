@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-**rConfig V8 Core (`v8core`)** is the core edition of the rConfig network device configuration management platform. It is a Laravel 12 application that connects to network devices, downloads and versions their configurations, and provides day to day device, vendor, and template management. It exposes a REST API (Sanctum) consumed by a Vue 3 single page app.
+**rConfig V8 Core (`v8core`)** is the core edition of the rConfig network device configuration management platform. It is a Laravel 13 application that connects to network devices, downloads and versions their configurations, and provides day to day device, vendor, and template management. It exposes a REST API (Sanctum) consumed by a Vue 3 single page app.
 
 ### Technology stack
 
@@ -258,7 +258,7 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
 
 ## Frontend Bundling
 
-- If the user doesn't see a frontend change reflected in the UI, it could mean they need to run `npm run build`, `npm run dev`, or `composer run dev`. Ask them.
+- If the user doesn't see a frontend change reflected in the UI, it could mean they need to run `npm run build` or `npm run dev`. Ask them.
 
 ## Documentation Files
 
@@ -358,7 +358,7 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
 
 ## Vite Error
 
-- If you receive an "Illuminate\Foundation\ViteException: Unable to locate file in Vite manifest" error, ask the user to run `npm run dev`, `npm run build`, or `composer run dev`. Do not run these yourself.
+- If you receive an "Illuminate\Foundation\ViteException: Unable to locate file in Vite manifest" error, ask the user to run `npm run dev` or `npm run build`. Do not run these yourself.
 
 === laravel/v13 rules ===
 

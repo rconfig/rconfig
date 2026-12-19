@@ -10,15 +10,16 @@ class StoreSettingsEmailRequest extends FormRequest
     /**
      * Determine if the user is authorized to make this request.
      *
-     * Changing the SMTP settings is Admin only. The route carries the `admin`
+     * Changing the mail server is Admin only, because every mail rConfig sends
+     * uses it, password reset links included. The route carries the `admin`
      * middleware as well; this is a second, independent check so the rule does
      * not rest on routing alone.
-     *
-     * @return bool
      */
-    public function authorize()
+    public function authorize(): bool
     {
-        return $this->user()?->isAdmin() ?? false;
+        $actingUser = $this->user();
+
+        return $actingUser !== null && $actingUser->isAdmin();
     }
 
     /**
@@ -37,7 +38,10 @@ class StoreSettingsEmailRequest extends FormRequest
             ];
         }
 
-        if ($this->getMethod() == 'PATCH') {
+        /**
+         * Route::resource() sends PUT to update() as well as PATCH, so both get the update rules.
+         */
+        if (in_array($this->getMethod(), ['PATCH', 'PUT'], true)) {
             if ($this->mail_authcheck === true || $this->mail_authcheck === 'true') {
                 $rules = [
                     'mail_host' => 'required|min:3|max:255',

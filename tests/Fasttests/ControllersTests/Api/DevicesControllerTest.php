@@ -223,6 +223,72 @@ test('edit device rejects a localhost target', function () {
     $this->assertDatabaseHas('devices', ['id' => $device->id, 'device_ip' => $device->device_ip]);
 });
 
+/*
+ * The device name is used as a folder under the config data directory, so a name that could
+ * leave it is refused on create, edit and PUT (GHSA-rxx7-5j32-q8gq).
+ */
+dataset('path unsafe device names', [
+    'parent traversal' => ['../../../../tmp/evil'],
+    'forward slash' => ['router/../../x'],
+    'backslash' => ['router\\evil'],
+    'double dot only' => ['rtr..01'],
+    'control character' => ["router\x01evil"],
+]);
+
+test('create device rejects a path unsafe name', function (string $name) {
+    Queue::fake();
+
+    $device = Device::factory()->make(['device_name' => $name]);
+
+    $response = $this->json('post', '/api/devices', $device->toArray());
+
+    $response->assertStatus(422);
+    $response->assertJsonValidationErrors(['device_name']);
+    $this->assertDatabaseMissing('devices', ['device_name' => $name]);
+    Queue::assertNotPushed(DownloadConfigNowJob::class);
+})->with('path unsafe device names');
+
+test('edit device rejects a path unsafe name', function (string $name) {
+    $device = Device::factory()->create();
+
+    $response = $this->json('patch', '/api/devices/' . $device->id, array_merge($device->toArray(), ['device_name' => $name]));
+
+    $response->assertStatus(422);
+    $response->assertJsonValidationErrors(['device_name']);
+    $this->assertDatabaseHas('devices', ['id' => $device->id, 'device_name' => $device->device_name]);
+})->with('path unsafe device names');
+
+test('put device rejects a path unsafe name', function (string $name) {
+    $device = Device::factory()->create();
+
+    $response = $this->json('put', '/api/devices/' . $device->id, array_merge($device->toArray(), ['device_name' => $name]));
+
+    $response->assertStatus(422);
+    $response->assertJsonValidationErrors(['device_name']);
+    $this->assertDatabaseHas('devices', ['id' => $device->id, 'device_name' => $device->device_name]);
+})->with('path unsafe device names');
+
+test('device names with dots, dashes and underscores are still accepted', function () {
+    Queue::fake();
+
+    $category = Category::factory()->create();
+    $command = Command::factory()->create();
+    DB::table('category_command')->insert(['command_id' => $command->id, 'category_id' => $category->id]);
+
+    $device = Device::factory()->make([
+        'device_name' => 'core-rtr_01.example.com',
+        'device_category_id' => $category->id,
+        'device_vendor' => Vendor::factory(1)->create()->toArray(),
+        'device_tags' => Tag::factory(1)->create(),
+        'device_template' => Template::factory(1)->create()->toArray(),
+    ]);
+
+    $response = $this->json('post', '/api/devices', $device->toArray());
+
+    $response->assertStatus(200);
+    $this->assertDatabaseHas('devices', ['device_name' => 'core-rtr_01.example.com']);
+});
+
 test('edit device', function () {
     $category = Category::factory()->create();
     $vendor = Vendor::factory(1)->create();

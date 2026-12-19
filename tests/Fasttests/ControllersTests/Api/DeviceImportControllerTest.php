@@ -250,3 +250,28 @@ test('import rejects rows whose address points at this server', function () {
         $this->assertDatabaseMissing('devices', ['device_name' => $name]);
     }
 });
+
+/*
+ * A device name is used as a folder on disk, so an imported name that still holds '..' after
+ * sanitising is refused (GHSA-rxx7-5j32-q8gq).
+ */
+test('import rejects device names that could leave the config data directory', function () {
+    createReferenceData();
+
+    $file = makeCsvUpload(deviceImportCsvHeader(), [
+        ['goodrouter.example.com', '10.1.1.1', 'u', 'p', 'e', 'router1$', 'router1#', '9001', '9001', 'modelX', '9001', '9001', '0', '0'],
+        ['../../../../tmp/evil', '10.1.1.2', 'u', 'p', 'e', 'router1$', 'router1#', '9001', '9001', 'modelX', '9001', '9001', '0', '0'],
+        ['..', '10.1.1.3', 'u', 'p', 'e', 'router1$', 'router1#', '9001', '9001', 'modelX', '9001', '9001', '0', '0'],
+    ]);
+
+    $response = $this->json('POST', '/api/settings/import/devices', ['file' => $file]);
+
+    $response->assertStatus(200);
+    $response->assertJsonFragment(['message' => '1 Devices successfully imported']);
+    $response->assertJsonFragment(['Import Error ../../../../tmp/evil: The device name must not contain slashes, backslashes, ".." or control characters.']);
+    $response->assertJsonFragment(['Import Error ..: The device name must not contain slashes, backslashes, ".." or control characters.']);
+
+    $this->assertDatabaseHas('devices', ['device_name' => 'goodrouter.example.com']);
+    $this->assertDatabaseMissing('devices', ['device_name' => '........tmpevil']);
+    $this->assertDatabaseMissing('devices', ['device_name' => '..']);
+});

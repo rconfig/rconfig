@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Requests\StoreSettingsEmailRequest;
 use App\Models\Setting;
 use App\Models\User;
 use App\Services\Email\MailConfigService;
@@ -10,11 +11,89 @@ use Illuminate\Support\Facades\Config;
 uses(WithFaker::class);
 
 beforeEach(function () {
-    // Changing the SMTP settings is Admin only, so the acting user needs that role
-    // to exercise the update surface here. The Admin boundary itself is covered in
-    // SettingsEmailAuthorizationTest.
     $this->user = User::factory()->create(['role' => 'Admin']);
     $this->actingAs($this->user);
+});
+
+/**
+ * A valid SMTP payload pointing at a host an attacker would control.
+ *
+ * @return array<string, mixed>
+ */
+function attackerSmtpPayload(): array
+{
+    return [
+        'mail_host' => 'attacker-smtp.example.test',
+        'mail_port' => 1025,
+        'mail_from_email' => 'noreply@example.test',
+        'mail_to_email' => 'attacker@example.test',
+        'mail_authcheck' => false,
+        'mail_username' => null,
+        'mail_password' => null,
+        'mail_driver' => 'smtp',
+        'mail_encryption' => null,
+        'mail_verify_peer' => 0,
+        'mail_auto_tls' => 0,
+    ];
+}
+
+test('a User account cannot change the mail server', function () {
+    $hostBefore = Setting::find(1)->mail_host;
+
+    $this->actingAs(User::factory()->create(['role' => 'User']));
+
+    $this->patchJson('/api/settings/email/1', attackerSmtpPayload())
+        ->assertStatus(403);
+
+    expect(Setting::find(1)->mail_host)->toBe($hostBefore);
+    $this->assertDatabaseMissing('settings', ['mail_host' => 'attacker-smtp.example.test']);
+});
+
+test('an account with an unrecognised role cannot change the mail server', function () {
+    $this->actingAs(User::factory()->create(['role' => 'Viewer']));
+
+    $this->patchJson('/api/settings/email/1', attackerSmtpPayload())
+        ->assertStatus(403);
+
+    $this->assertDatabaseMissing('settings', ['mail_host' => 'attacker-smtp.example.test']);
+});
+
+test('an account with an empty role cannot change the mail server', function () {
+    $this->actingAs(User::factory()->create(['role' => '']));
+
+    $this->patchJson('/api/settings/email/1', attackerSmtpPayload())
+        ->assertStatus(403);
+
+    $this->assertDatabaseMissing('settings', ['mail_host' => 'attacker-smtp.example.test']);
+});
+
+test('the Admin role is matched case insensitively when changing the mail server', function () {
+    $this->actingAs(User::factory()->create(['role' => 'admin']));
+
+    $this->patchJson('/api/settings/email/1', attackerSmtpPayload())
+        ->assertStatus(200);
+
+    $this->assertDatabaseHas('settings', ['id' => 1, 'mail_host' => 'attacker-smtp.example.test']);
+});
+
+test('a User account cannot send a test email or a test notification', function () {
+    $this->actingAs(User::factory()->create(['role' => 'User']));
+
+    $this->getJson('/api/settings/test-email')->assertStatus(403);
+    $this->getJson('/api/settings/test-notification')->assertStatus(403);
+});
+
+test('the email settings request rejects a non-admin without the route middleware', function () {
+    $request = new StoreSettingsEmailRequest;
+
+    $request->setUserResolver(fn () => User::factory()->make(['role' => 'User']));
+    expect($request->authorize())->toBeFalse();
+
+    $request->setUserResolver(fn () => null);
+    expect($request->authorize())->toBeFalse();
+
+    $request->setUserResolver(fn () => User::factory()->make(['role' => 'Admin']));
+    expect($request->authorize())->toBeTrue();
 });
 
 test('get smtp settings', function () {
