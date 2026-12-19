@@ -56,7 +56,10 @@ class UpdateTaskRequest extends FormRequest
     {
         $rules = [];
 
-        if ($this->getMethod() == 'PATCH') {
+        /**
+         * Route::resource() sends PUT to update() as well as PATCH, so both get the update rules.
+         */
+        if (in_array($this->getMethod(), ['PATCH', 'PUT'], true)) {
             $rules = [
                 'task_name' => 'required|min:3|max:255',
                 'task_command' => ['required', 'string', Rule::in(TaskDownloadRun::ALLOWED_TASK_COMMANDS)],

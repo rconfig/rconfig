@@ -23,7 +23,10 @@ class StoreDeviceCredentialsRequest extends FormRequest
             ];
         }
 
-        if ($this->getMethod() == 'PATCH') {
+        /**
+         * Route::resource() sends PUT to update() as well as PATCH, so both get the update rules.
+         */
+        if (in_array($this->getMethod(), ['PATCH', 'PUT'], true)) {
             $rules = [
                 'cred_name' => 'required|min:3|max:255',
                 'cred_username' => 'required|min:3|max:255',

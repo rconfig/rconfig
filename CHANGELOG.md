@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The timezone setting now validates every update, and `env:set` refuses values that could add lines to `.env`.
 - Password reset links are now built from `APP_URL`, not from the request's Host header. Make sure `APP_URL` is set to your rConfig address.
 - Device names can no longer contain slashes or `..`, and configs are never saved outside the config data directory.
+- PUT updates are now validated the same way as PATCH on every API endpoint that accepts them.
 
 ## [8.3.5] - 2026-12-05
 
