@@ -38,7 +38,10 @@ class StoreSettingsEmailRequest extends FormRequest
             ];
         }
 
-        if ($this->getMethod() == 'PATCH') {
+        /**
+         * Route::resource() sends PUT to update() as well as PATCH, so both get the update rules.
+         */
+        if (in_array($this->getMethod(), ['PATCH', 'PUT'], true)) {
             if ($this->mail_authcheck === true || $this->mail_authcheck === 'true') {
                 $rules = [
                     'mail_host' => 'required|min:3|max:255',

@@ -66,7 +66,10 @@ class StoreDeviceRequest extends FormRequest
             ];
         }
 
-        if ($this->getMethod() == 'PATCH') {
+        /**
+         * Route::resource() sends PUT to update() as well as PATCH, so both get the update rules.
+         */
+        if (in_array($this->getMethod(), ['PATCH', 'PUT'], true)) {
             $rules = [
                 'device_name' => ['required', 'min:5', 'max:255', 'regex:/^\S*$/u', new DeviceNameIsPathSafe],
                 'device_ip' => new DeviceIpIsValid,
@@ -78,16 +81,6 @@ class StoreDeviceRequest extends FormRequest
                 'device_tags' => 'required|max:255',
                 'device_template' => 'required',
                 'device_main_prompt' => 'required',
-            ];
-        }
-
-        /**
-         * PUT reaches update() as well. The other fields are left to the wider PUT review
-         * (RCO-2500), but the name is used as a folder on disk, so it is always checked.
-         */
-        if ($this->getMethod() == 'PUT') {
-            $rules = [
-                'device_name' => ['sometimes', 'required', 'min:5', 'max:255', 'regex:/^\S*$/u', new DeviceNameIsPathSafe],
             ];
         }
 

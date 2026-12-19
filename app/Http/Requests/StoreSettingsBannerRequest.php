@@ -32,7 +32,10 @@ class StoreSettingsBannerRequest extends FormRequest
             ];
         }
 
-        if ($this->getMethod() == 'PATCH') {
+        /**
+         * Route::resource() sends PUT to update() as well as PATCH, so both get the update rules.
+         */
+        if (in_array($this->getMethod(), ['PATCH', 'PUT'], true)) {
             $rules = [
                 'login_banner' => 'required',
             ];
