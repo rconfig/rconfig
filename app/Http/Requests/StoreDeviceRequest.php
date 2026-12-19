@@ -6,6 +6,7 @@ use App\DataTransferObjects\StoreDeviceDTO;
 use App\Rules\CategoryHasCommands;
 use App\Rules\DeviceCredIdIsValid;
 use App\Rules\DeviceIpIsValid;
+use App\Rules\DeviceNameIsPathSafe;
 use Illuminate\Foundation\Http\FormRequest;
 
 class StoreDeviceRequest extends FormRequest
@@ -52,7 +53,7 @@ class StoreDeviceRequest extends FormRequest
         // dd($this->request);
         if ($this->getMethod() == 'POST') {
             $rules = [
-                'device_name' => 'required|unique:devices|min:5|max:255|regex:/^\S*$/u',
+                'device_name' => ['required', 'unique:devices', 'min:5', 'max:255', 'regex:/^\S*$/u', new DeviceNameIsPathSafe],
                 'device_ip' => new DeviceIpIsValid,
                 'device_port_override' => 'nullable|integer|min:1|max:65535',
                 'device_vendor' => 'required',
@@ -67,7 +68,7 @@ class StoreDeviceRequest extends FormRequest
 
         if ($this->getMethod() == 'PATCH') {
             $rules = [
-                'device_name' => 'required|min:5|max:255|regex:/^\S*$/u',
+                'device_name' => ['required', 'min:5', 'max:255', 'regex:/^\S*$/u', new DeviceNameIsPathSafe],
                 'device_ip' => new DeviceIpIsValid,
                 'device_port_override' => 'nullable',
                 'device_vendor' => 'required',
@@ -77,6 +78,16 @@ class StoreDeviceRequest extends FormRequest
                 'device_tags' => 'required|max:255',
                 'device_template' => 'required',
                 'device_main_prompt' => 'required',
+            ];
+        }
+
+        /**
+         * PUT reaches update() as well. The other fields are left to the wider PUT review
+         * (RCO-2500), but the name is used as a folder on disk, so it is always checked.
+         */
+        if ($this->getMethod() == 'PUT') {
+            $rules = [
+                'device_name' => ['sometimes', 'required', 'min:5', 'max:255', 'regex:/^\S*$/u', new DeviceNameIsPathSafe],
             ];
         }
 

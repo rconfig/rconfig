@@ -2,6 +2,7 @@
 
 namespace App\Services\Config;
 
+use App\Exceptions\ConfigPathRefusedException;
 use App\Models\Command;
 use DateTime;
 
@@ -22,6 +23,13 @@ class FileOperations
     public $yearfolder;
     public $monthfolder;
     public $todayfolder;
+
+    /**
+     * The category and device names as given, kept to check them before anything is created.
+     */
+    private string $categoryName;
+
+    private string $deviceNameForPath;
 
     /**
      * Class Constructor
@@ -50,6 +58,8 @@ class FileOperations
         $this->year = $date->format('Y');
         $this->month = $date->format('M');
         $this->day = $date->format('d');
+        $this->categoryName = (string) $catName;
+        $this->deviceNameForPath = (string) $deviceName;
         $this->catfolder = "{$data_basedir}{$catName}/";
         $this->hostfolder = "{$this->catfolder}{$deviceName}";
         $this->yearfolder = "{$this->hostfolder}/{$this->year}";
@@ -61,7 +71,15 @@ class FileOperations
     {
         $this->_commandObj = Command::where('command', $this->_command)->first();
         $this->checkIfCommandHasAlternateName();
-        $fullpath = $this->createFile($this->_commandFileName);
+
+        try {
+            $fullpath = $this->createFile($this->_commandFileName);
+        } catch (ConfigPathRefusedException $exception) {
+            activityLogIt(__CLASS__, __FUNCTION__, 'error', $exception->getMessage(), 'connection', $this->_deviceName, $this->_deviceid, 'device');
+
+            return ['filepath' => null, 'filename' => null, 'download_status' => false, 'filesize' => 0];
+        }
+
         $filecontents = $this->_eolOperation($showCmdOutput);
         $this->_insertFileContents($filecontents, $fullpath);
 
@@ -83,6 +101,8 @@ class FileOperations
         $filename = $isJson ? $this->createJsonFileName($command) : $this->createFileName($command);
         $fullpath = "{$this->todayfolder}/{$filename}";
 
+        $this->assertPathSegmentsAreSafe();
+
         // Ensure the directories exist and apply ownership
         $this->ensureDirectoryExists($this->catfolder);
         $this->ensureDirectoryExists($this->hostfolder);
@@ -98,6 +118,32 @@ class FileOperations
         }
 
         return (string) $fullpath;
+    }
+
+    /**
+     * Refuse to save when the category or device name would leave the config data directory.
+     *
+     * Both names are joined onto the data directory as single folder names. A separator, '..'
+     * or an empty name would put the folders and the config somewhere else
+     * (GHSA-rxx7-5j32-q8gq). Validation stops new names like this, but devices saved before
+     * it, and the console importers, still reach here, so the check runs before any folder
+     * is created. It is a check on the names alone, because the folders do not exist yet on
+     * a device's first download.
+     *
+     * @throws ConfigPathRefusedException
+     */
+    private function assertPathSegmentsAreSafe(): void
+    {
+        foreach (['category' => $this->categoryName, 'device' => $this->deviceNameForPath] as $label => $segment) {
+            $isUnsafe = $segment === ''
+                || $segment === '.'
+                || str_contains($segment, '..')
+                || preg_match('/[\/\\\\\x00]/', $segment) === 1;
+
+            if ($isUnsafe) {
+                throw new ConfigPathRefusedException($this->_deviceName . " - Config not saved: the {$label} name would place it outside the config data directory.");
+            }
+        }
     }
 
     /**
