@@ -10,11 +10,15 @@ class StoreSettingsEmailRequest extends FormRequest
     /**
      * Determine if the user is authorized to make this request.
      *
+     * Changing the SMTP settings is Admin only. The route carries the `admin`
+     * middleware as well; this is a second, independent check so the rule does
+     * not rest on routing alone.
+     *
      * @return bool
      */
     public function authorize()
     {
-        return auth()->check(); // returning true if user is logged in
+        return $this->user()?->isAdmin() ?? false;
     }
 
     /**
