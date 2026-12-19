@@ -20,25 +20,16 @@ class StoreSettingsTimezoneRequest extends FormRequest
     /**
      * Get the validation rules that apply to the request.
      *
-     * @return array
+     * The same rules apply to every method. The resource route sends both PUT and PATCH to
+     * update, and the value is written into .env, so no method may skip them.
+     *
+     * @return array<string, string>
      */
-    public function rules()
+    public function rules(): array
     {
-        $rules = [];
-
-        if ($this->getMethod() == 'POST') {
-            $rules = [
-                'timezone' => 'required|timezone',
-            ];
-        }
-
-        if ($this->getMethod() == 'PATCH') {
-            $rules = [
-                'timezone' => 'required|timezone',
-            ];
-        }
-
-        return $rules;
+        return [
+            'timezone' => 'required|timezone',
+        ];
     }
 
     /**

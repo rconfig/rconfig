@@ -41,8 +41,11 @@ class SettingTimezoneController extends ApiBaseController
 
         try {
             // The timezone is already validated against the timezone list, so it is safe to
-            // pass through as-is. No slash escaping is needed for the .env file.
-            Artisan::call('env:set', ['key' => 'TIMEZONE', 'value' => $request->timezone]);
+            // pass through as-is. No slash escaping is needed for the .env file. env:set also
+            // refuses values that could add lines to .env, and exits non-zero when it does.
+            if (Artisan::call('env:set', ['key' => 'TIMEZONE', 'value' => $request->timezone]) !== 0) {
+                return $this->failureResponse('Could not update the timezone: the value was refused.');
+            }
 
             if (! App::environment('testing')) {
                 Artisan::call('config:cache'); // cannot config:cache when testing; it triggers a full page reload on the front end
