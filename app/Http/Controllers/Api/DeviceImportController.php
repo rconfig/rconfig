@@ -11,6 +11,7 @@ use App\Models\Tag;
 use App\Models\Template;
 use App\Models\Vendor;
 use App\Rules\DeviceIpIsValid;
+use App\Rules\DeviceNameIsPathSafe;
 use App\Traits\RespondsWithHttpStatus;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -75,6 +76,16 @@ class DeviceImportController extends Controller
 
             if (in_array(null, array_intersect_key($device->toArray(), array_flip($requiredColumns)))) {
                 $device['import_note'] = 'Import Error ' . $device['device_name'] . ': Blank Fields';
+                activityLogIt(__CLASS__, __FUNCTION__, 'info', $device['import_note'], 'import');
+                $baddevices->push($device);
+
+                continue;
+            }
+
+            // The name is saved after sanitising, so check that form. It is used as a folder on disk (GHSA-rxx7-5j32-q8gq).
+            $nameCheck = Validator::make(['device_name' => $this->sanitiseDevicename((string) $device['device_name'])], ['device_name' => ['required', new DeviceNameIsPathSafe]]);
+            if ($nameCheck->fails()) {
+                $device['import_note'] = 'Import Error ' . $device['device_name'] . ': ' . $nameCheck->errors()->first('device_name');
                 activityLogIt(__CLASS__, __FUNCTION__, 'info', $device['import_note'], 'import');
                 $baddevices->push($device);
 

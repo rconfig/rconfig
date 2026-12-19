@@ -172,9 +172,46 @@ test('missing data base dir ancestors are owned by the web user and get the dir 
     expect(in_array(rtrim($this->dataBaseDir, '/'), $fake->chownedPaths(), true))->toBeFalse('The pre-existing base dir must be left untouched.');
 });
 
+/*
+ * GHSA-rxx7-5j32-q8gq. The device and category names are joined onto the data directory, so a
+ * name holding a separator or '..' used to create folders and write the config outside it.
+ * The data directory sits two levels inside the temp folder, so even an escape lands inside
+ * it where the test can see it and clean it up.
+ */
+dataset('names that leave the data directory', [
+    'device parent traversal' => ['TestCat', '../../escaped'],
+    'device absolute style' => ['TestCat', 'x/../../../escaped'],
+    'device backslash' => ['TestCat', '..\\escaped'],
+    'device double dot' => ['TestCat', '..'],
+    'category parent traversal' => ['../../escaped', 'TestDevice'],
+    'category empty' => ['', 'TestDevice'],
+]);
+
+test('a config is not saved when a name would leave the data directory', function (string $categoryName, string $deviceName) {
+    $outerDir = $this->dataBaseDir . 'outer';
+    $dataDir = $outerDir . '/data/';
+    File::makeDirectory($dataDir, 0750, true, true);
+
+    $result = fileOpsSaveConfig($categoryName, $deviceName, $dataDir, ['hostname evil']);
+
+    expect($result['download_status'])->toBeFalse();
+    expect($result['filepath'])->toBeNull();
+    expect($result['filesize'])->toBe(0);
+    expect(File::directories($this->dataBaseDir))->toBe([$outerDir], 'No folder may be created outside the data directory.');
+    expect(File::directories($outerDir))->toBe([rtrim($dataDir, '/')], 'No folder may be created outside the data directory.');
+    expect(File::directories($dataDir))->toBe([], 'A refused save must not create any folders.');
+})->with('names that leave the data directory');
+
+test('a device name with dots keeps its own folder', function () {
+    $result = fileOpsSaveConfig($this->categoryName, 'core-rtr_01.example.com', $this->dataBaseDir, ['hostname r1']);
+
+    expect($result['download_status'])->toBeTrue();
+    expect($result['filepath'])->toStartWith($this->dataBaseDir . $this->categoryName . '/core-rtr_01.example.com/');
+});
+
 /**
  * @param  array<int, string>  $lines
- * @return array{filepath: string, filename: string, download_status: bool, filesize: int}
+ * @return array{filepath: string|null, filename: string|null, download_status: bool, filesize: int}
  */
 function fileOpsSaveConfig(string $categoryName, string $deviceName, string $dataBaseDir, array $lines): array
 {
