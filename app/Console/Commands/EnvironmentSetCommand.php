@@ -38,7 +38,7 @@ class EnvironmentSetCommand extends Command
     /**
      * Execute the console command.
      */
-    public function handle(): void
+    public function handle(): int
     {
         try {
             // Parse key and value arguments.
@@ -54,11 +54,18 @@ class EnvironmentSetCommand extends Command
         } catch (InvalidArgumentException $e) {
             $this->error($e->getMessage());
 
-            return;
+            return self::FAILURE;
         }
 
         $content = file_get_contents($envFilePath);
-        [$newEnvFileContent, $isNewVariableSet] = $this->setEnvVariable($content, $key, $value);
+
+        try {
+            [$newEnvFileContent, $isNewVariableSet] = $this->setEnvVariable($content, $key, $value);
+        } catch (InvalidArgumentException $e) {
+            $this->error($e->getMessage());
+
+            return self::FAILURE;
+        }
 
         if ($isNewVariableSet) {
             $this->info("A new environment variable with key '{$key}' has been set to '{$value}'");
@@ -68,6 +75,8 @@ class EnvironmentSetCommand extends Command
         }
 
         $this->writeFile($envFilePath, $newEnvFileContent);
+
+        return self::SUCCESS;
     }
 
     /**
@@ -81,6 +90,8 @@ class EnvironmentSetCommand extends Command
     public function setEnvVariable(string $envFileContent, string $key, string $value): array
     {
         $oldPair = $this->readKeyValuePair($envFileContent, $key);
+
+        $value = $this->assertValueIsSafe($value);
 
         // Wrap values that have a space or equals in quotes to escape them
         if (preg_match('/\s/', $value) || strpos($value, '=') !== false) {
@@ -98,6 +109,29 @@ class EnvironmentSetCommand extends Command
 
         // For a new key.
         return [$envFileContent . "\n" . $newPair . "\n", true];
+    }
+
+    /**
+     * Refuse a value that could end its own line in the .env file and start another.
+     *
+     * One pair of surrounding double quotes is accepted and removed, because the command line
+     * form quotes values that contain spaces and this method quotes them again. Inside the value,
+     * a line break, a double quote or a backslash could close the quoted value or escape its
+     * closing quote, letting the value add or swallow other variables, so they are refused.
+     *
+     * @throws InvalidArgumentException
+     */
+    public function assertValueIsSafe(string $value): string
+    {
+        if (strlen($value) >= 2 && str_starts_with($value, '"') && str_ends_with($value, '"')) {
+            $value = substr($value, 1, -1);
+        }
+
+        if (preg_match('/[\r\n\0"\\\\]/', $value)) {
+            throw new InvalidArgumentException('Invalid environment value! Environment values must not contain line breaks, double quotes or backslashes');
+        }
+
+        return $value;
     }
 
     /**

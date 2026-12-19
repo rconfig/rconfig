@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 - Only Admin accounts can change the email settings or send test emails and notifications.
+- The timezone setting now validates every update, and `env:set` refuses values that could add lines to `.env`.
 
 ## [8.3.5] - 2026-12-05
 

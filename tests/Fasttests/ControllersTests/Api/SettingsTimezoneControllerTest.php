@@ -85,3 +85,42 @@ test('update timezone rejects invalid timezone', function () {
         'timezone' => 'Not/AZone',
     ]);
 });
+
+test('update timezone validates PUT the same as PATCH', function () {
+    $response = $this->putJson('/api/settings/timezone/1', ['timezone' => 'Not/AZone']);
+
+    $response->assertStatus(422);
+    $response->assertJsonValidationErrors('timezone');
+});
+
+test('update timezone refuses a PUT that injects .env lines and leaves .env unchanged', function () {
+    $envPath = app()->environmentFilePath();
+    $before = file_get_contents($envPath);
+    $timezoneBefore = DB::table('settings')->where('id', 1)->value('timezone');
+
+    $response = $this->putJson('/api/settings/timezone/1', [
+        'timezone' => "UTC\"\nAPP_PREVIOUS_KEYS=\"base64:" . base64_encode(random_bytes(32)) . "\"\nSESSION_DRIVER=\"cookie\"\nRCX=\"",
+    ]);
+
+    $response->assertStatus(422);
+    $response->assertJsonValidationErrors('timezone');
+    expect(file_get_contents($envPath))->toBe($before)
+        ->and($before)->not->toContain('APP_PREVIOUS_KEYS=');
+    expect(DB::table('settings')->where('id', 1)->value('timezone'))->toBe($timezoneBefore);
+});
+
+test('update timezone requires a timezone on PUT', function () {
+    $this->putJson('/api/settings/timezone/1', [])
+        ->assertStatus(422)
+        ->assertJsonValidationErrors('timezone');
+});
+
+test('update timezone still accepts a valid timezone on PUT', function () {
+    $response = $this->putJson('/api/settings/timezone/1', ['timezone' => 'Europe/Rome']);
+
+    $response->assertStatus(200);
+    $this->assertStringContainsString('TIMEZONE=Europe/Rome', file_get_contents(app()->environmentFilePath()));
+
+    // change back to Europe/Dublin
+    Artisan::call('env:set TIMEZONE=Europe/Dublin');
+});
