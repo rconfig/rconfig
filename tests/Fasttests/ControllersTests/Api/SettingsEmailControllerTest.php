@@ -10,7 +10,10 @@ use Illuminate\Support\Facades\Config;
 uses(WithFaker::class);
 
 beforeEach(function () {
-    $this->user = User::factory()->create();
+    // Changing the SMTP settings is Admin only, so the acting user needs that role
+    // to exercise the update surface here. The Admin boundary itself is covered in
+    // SettingsEmailAuthorizationTest.
+    $this->user = User::factory()->create(['role' => 'Admin']);
     $this->actingAs($this->user);
 });
 
