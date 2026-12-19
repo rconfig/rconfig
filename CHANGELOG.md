@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- Only Admin accounts can change the email settings or send test emails and notifications.
+
 ## [8.3.5] - 2026-12-05
 
 ### Fixed

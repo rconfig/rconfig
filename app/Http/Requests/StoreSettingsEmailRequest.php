@@ -10,11 +10,16 @@ class StoreSettingsEmailRequest extends FormRequest
     /**
      * Determine if the user is authorized to make this request.
      *
-     * @return bool
+     * Changing the mail server is Admin only, because every mail rConfig sends
+     * uses it, password reset links included. The route carries the `admin`
+     * middleware as well; this is a second, independent check so the rule does
+     * not rest on routing alone.
      */
-    public function authorize()
+    public function authorize(): bool
     {
-        return auth()->check(); // returning true if user is logged in
+        $actingUser = $this->user();
+
+        return $actingUser !== null && $actingUser->isAdmin();
     }
 
     /**

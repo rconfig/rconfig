@@ -6,7 +6,9 @@ Route::prefix('settings')->group(function () {
     Route::resource('/settings', 'SettingBannerController')->only(['show']);
     Route::resource('/banner', 'SettingBannerController')->only(['show', 'update']);
     Route::resource('/timezone', 'SettingTimezoneController')->only(['show', 'update']);
-    Route::resource('/email', 'SettingEmailController')->only(['show', 'update']);
+    /* Changing the mail server is Admin only: it carries every mail rConfig sends, password resets included. */
+    Route::resource('/email', 'SettingEmailController')->only(['show', 'update'])
+        ->middlewareFor('update', 'admin');
     Route::post('/credentials/delete-many', 'DeviceCredentialsController@deleteMany');
     Route::resource('/defaultcred', 'SettingDeviceCredController')->only(['show', 'update']);
     Route::resource('/credentials', 'DeviceCredentialsController');
@@ -19,8 +21,8 @@ Route::prefix('settings')->group(function () {
 
     /* SETTINGS SPECIFIC ROUTES */
     Route::get('/get-timezone-list', 'SettingTimezoneController@getTimezoneList');
-    Route::get('/test-email', 'SettingEmailController@TestMail');
-    Route::get('/test-notification', 'SettingEmailController@TestMailNotifications');
+    Route::get('/test-email', 'SettingEmailController@TestMail')->middleware('admin');
+    Route::get('/test-notification', 'SettingEmailController@TestMailNotifications')->middleware('admin');
     Route::get('/schedule/list', 'ScheduleController@list');
 
     /* SECURITY CENTER */
