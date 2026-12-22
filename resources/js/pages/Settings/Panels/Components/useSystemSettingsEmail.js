@@ -35,6 +35,10 @@ export function useSystemSettingsEmail() {
 			})
 			.then((response) => {
 				toastSuccess(response.data.message);
+				if (settings.value.mail_password) {
+					settings.value.mail_password_set = true;
+				}
+				settings.value.mail_password = "";
 			})
 			.catch((error) => {
 				toastError(error.response.data.message);
