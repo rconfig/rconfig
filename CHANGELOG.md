@@ -5,6 +5,11 @@ All notable changes to rConfig v8 Core are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- Saving or cloning a device with MASK_DEVICE_CREDENTIALS on no longer overwrites its stored login with the masked text.
+
 ## [8.3.7] - 2026-12-22
 
 ### Security
