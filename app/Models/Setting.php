@@ -12,6 +12,19 @@ class Setting extends Model
 
     public $table = 'settings';
     protected $guarded = [];
+
+    /**
+     * Stored secrets are never serialised into an API response. Code that needs
+     * them reads the attribute directly, for example MailConfigService.
+     *
+     * @var list<string>
+     */
+    protected $hidden = [
+        'mail_password',
+        'defaultDevicePassword',
+        'defaultEnablePassword',
+    ];
+
     protected $casts = [
         'defaultDevicePassword' => EncryptStringCast::class,
         'defaultEnablePassword' => EncryptStringCast::class,

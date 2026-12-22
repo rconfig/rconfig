@@ -7,6 +7,7 @@ use App\Models\Setting;
 use App\Models\User;
 use App\Notifications\TestMailNotification;
 use App\Traits\RespondsWithHttpStatus;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Mail;
@@ -23,14 +24,33 @@ class SettingEmailController extends ApiBaseController
         $this->modelname = $modelname;
     }
 
-    public function show($id, $relationship = null, $withCount = null)
+    /**
+     * The stored password is hidden on the model, so the form only learns
+     * whether one is set.
+     */
+    public function show($id, $relationship = null, $withCount = null): JsonResponse
     {
-        return parent::show($id);
+        $setting = parent::show($id);
+
+        return response()->json([
+            ...$setting->toArray(),
+            'mail_password_set' => filled($setting->mail_password),
+        ]);
     }
 
+    /**
+     * A blank or missing password keeps the stored one, because the form never
+     * receives it to send back.
+     */
     public function update($id, StoreSettingsEmailRequest $request)
     {
-        parent::updateResource($id, $request->toDTO()->toArray(), 1);
+        $attributes = $request->toDTO()->toArray();
+
+        if (blank($attributes['mail_password'] ?? null)) {
+            unset($attributes['mail_password']);
+        }
+
+        parent::updateResource($id, $attributes, 1);
 
         // Mail settings are cached on use by App\Services\Email\MailConfigService, so clear them here
         Cache::forget('mail_settings');
@@ -78,11 +98,13 @@ class SettingEmailController extends ApiBaseController
 
     private function makeRecipients()
     {
-        if (! $this->show(1)->mail_to_email) {
+        $mailToEmail = Setting::findOrFail(1)->mail_to_email;
+
+        if (! $mailToEmail) {
             return $this->failureResponse('Invalid recipient email address');
         }
 
-        $recipientsArr = explode(';', trim($this->show(1)->mail_to_email, ';'));
+        $recipientsArr = explode(';', trim($mailToEmail, ';'));
 
         foreach ($recipientsArr as $recipient) {
             $users[] = User::make(['email' => trim($recipient)]);

@@ -169,8 +169,8 @@ const autoTlsHelpContent = computed(() =>
 							<InputPassword
 								id="mail_password"
 								v-model="settings.mail_password"
-								autocomplete="off"
-								placeholder="SomePassword"
+								autocomplete="new-password"
+								:placeholder="settings.mail_password_set ? 'Leave blank to keep the current password' : 'SomePassword'"
 								class="w-full"
 							/>
 						</div>
