@@ -67,12 +67,9 @@ class SocialiteController
             return $user;
         }
 
-        // Guards against a third, unexpected case: the duplicate-key ('23000')
-        // branch in each *Auth::register() falls back to
-        // User::where('email', ...)->first(), which returns null if no row
-        // matches (e.g. the integrity violation was on a different
-        // constraint). Without this, a null $user would fall through to
-        // $user->is_socialite_approved below and throw.
+        // Guards against a third, unexpected case: register() returning
+        // neither a User nor a Response. Without this, a null $user would
+        // fall through to $user->is_socialite_approved below and throw.
         if (! $user instanceof User) {
             activityLogIt(__CLASS__, __FUNCTION__, 'error', "{$provider} authentication failed during user registration.", 'auth');
 

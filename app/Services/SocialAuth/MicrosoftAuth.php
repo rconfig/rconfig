@@ -39,13 +39,7 @@ class MicrosoftAuth
                 activityLogIt(__CLASS__, __FUNCTION__, 'error', 'An error occurred while updating your information. Please contact support. Error: ' . $th->getMessage(), 'auth');
 
                 if ($th->getCode() == 23000) {
-                    User::where('email', $authedUser->email)->update([
-                        'microsoft_id' => $authedUser->id,
-                        'microsoft_token' => $authedUser->token,
-                        'microsoft_refresh_token' => $authedUser->refreshToken,
-                    ]);
-
-                    return User::where('email', $authedUser->email)->first();
+                    return SocialAuthHandler::refuseEmailAlreadyInUse($authedUser->email);
                 }
 
                 return redirect()->route('login')
