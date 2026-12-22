@@ -108,7 +108,7 @@ test('get smtp settings', function () {
         'mail_to_email' => $json->mail_to_email,
         'mail_authcheck' => $json->mail_authcheck,
         'mail_username' => $json->mail_username,
-        'mail_password' => $json->mail_password,
+        'mail_password_set' => $json->mail_password_set,
         'mail_driver' => $json->mail_driver,
         'mail_encryption' => $json->mail_encryption,
         'mail_verify_peer' => $json->mail_verify_peer,
@@ -216,7 +216,7 @@ test('update smtp and set encryption to null if auth disabled', function () {
     ]);
 });
 
-test('can update smtp password and get password back after encryption', function () {
+test('can update smtp password and it is stored encrypted but never returned', function () {
     $smtp_array = [];
     $smtp_array['mail_host'] = $this->faker->ipv4;
     $smtp_array['mail_port'] = $this->faker->numberBetween($min = 1, $max = 1000);
@@ -228,12 +228,11 @@ test('can update smtp password and get password back after encryption', function
     $response = $this->patch('/api/settings/email/1', $smtp_array);
     $response->assertStatus(200);
 
-    $response = $this->get('/api/settings/email/1');
-    $json = json_decode($response->getContent());
+    expect(Setting::findOrFail(1)->mail_password)->toBe($smtp_array['mail_password']);
 
-    $response->assertJson([
-        'mail_password' => $json->mail_password,
-    ]);
+    $this->get('/api/settings/email/1')
+        ->assertJsonMissingPath('mail_password')
+        ->assertJson(['mail_password_set' => true]);
 });
 
 test('sending a test email works', function () {

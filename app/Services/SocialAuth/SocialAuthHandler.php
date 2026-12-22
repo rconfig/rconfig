@@ -3,6 +3,7 @@
 namespace App\Services\SocialAuth;
 
 use App\Models\User;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Laravel\Socialite\Facades\Socialite;
 
@@ -59,6 +60,22 @@ class SocialAuthHandler
         }
 
         return $authedUser;
+    }
+
+    /**
+     * Refuse an SSO login whose email already belongs to another rConfig account.
+     *
+     * The identity is never linked to that account by email: the provider's email
+     * claim is not proof of ownership, so linking let anyone who could choose an
+     * email at the identity provider sign in as an existing account, including an
+     * Admin (GHSA-97fw-9hq8-gp54). Accounts already linked by SSO id are unaffected.
+     */
+    public static function refuseEmailAlreadyInUse(?string $email): RedirectResponse
+    {
+        activityLogIt(__CLASS__, __FUNCTION__, 'warning', "SSO login refused: the email {$email} already belongs to another account.", 'auth');
+
+        return redirect()->route('login')
+            ->with('message', 'An account with this email address already exists. Contact your administrator.');
     }
 
     /**
