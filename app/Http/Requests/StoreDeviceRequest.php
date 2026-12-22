@@ -63,6 +63,7 @@ class StoreDeviceRequest extends FormRequest
                 'device_tags' => 'required',
                 'device_template' => 'required',
                 'device_main_prompt' => 'required',
+                'clone_source_id' => 'nullable|integer',
             ];
         }
 
