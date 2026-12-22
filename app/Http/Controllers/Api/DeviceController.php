@@ -152,6 +152,10 @@ class DeviceController extends ApiBaseController
             $updateArray['selectedTagObj'],
         );
 
+        /** A cloned device arrives with the source device's masked credentials. */
+        $cloneSourceId = $request->integer('clone_source_id');
+        $updateArray = $this->restoreMaskedDeviceCredentials($updateArray, $cloneSourceId > 0 ? Device::find($cloneSourceId) : null);
+
         $model = parent::storeResource($updateArray, 1);
 
         $model->save();
@@ -194,6 +198,8 @@ class DeviceController extends ApiBaseController
                 unset($updateArray[$nullableField]);
             }
         }
+
+        $updateArray = $this->restoreMaskedDeviceCredentials($updateArray, Device::find($id));
 
         $model = parent::updateResource($id, $updateArray, 1);
 

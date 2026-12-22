@@ -121,6 +121,8 @@ export function useAddEditDevices(editId, emit, isClone) {
 		if (isClone === true) {
 			id = "";
 			method = "post";
+			// With credential masking on, the server swaps the masked values back from the source device.
+			model.value.clone_source_id = editId;
 		}
 
 		axios[method]("/api/devices" + id, model.value)
