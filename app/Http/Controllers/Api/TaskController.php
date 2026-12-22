@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Requests\StoreTaskRequest;
 use App\Http\Requests\UpdateTaskRequest;
+use App\Models\Device;
 use App\Models\MonitoredScheduledTasks;
 use App\Models\Task;
 use Illuminate\Http\Request;
@@ -36,6 +37,7 @@ class TaskController extends ApiBaseController
             ->paginate($request->perPage ?? 10);
 
         $result->map(function ($item) {
+            $item->device->makeHidden(Device::CREDENTIAL_ATTRIBUTES);
             $item['cron_plain'] = CronTranslator::translate(implode(' ', $item['task_cron']));
 
             return $item;
@@ -74,7 +76,10 @@ class TaskController extends ApiBaseController
 
     public function show($id, $relationship = null, $withCount = null)
     {
-        return parent::show($id);  // relationships are pulled from the model using 'protected $with' now
+        $task = parent::show($id); // relationships are pulled from the model using 'protected $with' now
+        $task->device->makeHidden(Device::CREDENTIAL_ATTRIBUTES);
+
+        return $task;
     }
 
     public function update($id, UpdateTaskRequest $request)

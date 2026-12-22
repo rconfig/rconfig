@@ -20,6 +20,14 @@ class Device extends BaseModel
 
     public const STATUS_DISABLED = 100;
 
+    /**
+     * Login attributes that are never returned when a device is embedded in
+     * another record's API response (categories, credential sets, tasks, comments).
+     *
+     * @var list<string>
+     */
+    public const CREDENTIAL_ATTRIBUTES = ['device_username', 'device_password', 'device_enable_password'];
+
     protected $searchableColumns = ['deviceName', 'deviceIpAddr'];
     protected $casts = [
         'device_password' => EncryptStringCast::class,

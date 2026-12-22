@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Requests\StoreCategoryRequest;
 use App\Models\Category;
+use App\Models\Device;
 use Illuminate\Http\Request;
 use Spatie\QueryBuilder\QueryBuilder;
 
@@ -24,6 +25,8 @@ class CategoryController extends ApiBaseController
             ->defaultSort('-id')
             ->allowedSorts(...['id', 'categoryName'])
             ->paginate((int) $request->perPage);
+
+        $response->getCollection()->each(fn (Category $category) => $category->device->makeHidden(Device::CREDENTIAL_ATTRIBUTES));
 
         return response()->json($response);
     }
