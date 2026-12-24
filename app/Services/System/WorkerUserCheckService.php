@@ -8,8 +8,8 @@ use Illuminate\Support\Facades\Cache;
 
 /**
  * Checks that this install runs nothing as root: Horizon, the scheduler cron
- * file, root's cron table and the Supervisor config. rconfig:check-worker-user
- * and the WorkerPrivilegeCheck dashboard check both read report(), so they
+ * file, root's cron table and the Supervisor config, and that the web user
+ * cannot change the Apache config root loads. rconfig:check-worker-user and the WorkerPrivilegeCheck dashboard check both read report(), so they
  * never disagree. Add a new check here, never in either caller.
  *
  * Only things that belong to this app folder count, so rConfig PRO's Horizon,
@@ -38,6 +38,12 @@ class WorkerUserCheckService
      * they provably run this app folder.
      */
     private const LEGACY_SUPERVISOR_NAMES = ['horizon_supervisor.ini', 'horizon_supervisor.conf'];
+
+    /**
+     * Where setup_apache.sh writes the site config, in the folder from
+     * apacheConfigDirectory().
+     */
+    private const APACHE_VHOST_NAME = 'rconfig-vhost.conf';
 
     public function __construct(private readonly HostFilesystem $host) {}
 
@@ -125,6 +131,7 @@ class WorkerUserCheckService
             $this->cronFileCheck($webUser),
             $this->rootCrontabCheck($isRoot),
             $this->supervisorConfigCheck($webUser),
+            $this->apacheConfigCheck(),
         ];
 
         [$state, $summary] = $this->overallState($checks);
@@ -347,6 +354,67 @@ class WorkerUserCheckService
         }
 
         return $this->check('supervisor_config', $label, WorkerCheckStatus::Fail, implode(' ', $problems), $details, array_values(array_unique($evidence)));
+    }
+
+    /**
+     * Apache loads its config as root, so none of it may come from this app
+     * folder, which the web user owns. Files are not required to exist: the
+     * site may be set up under another name or on another web server.
+     *
+     * @return array{key: string, label: string, status: WorkerCheckStatus, message: string, details: array<string, mixed>, evidence: list<string>}
+     */
+    private function apacheConfigCheck(): array
+    {
+        $label = 'Apache config';
+        $directory = $this->apacheConfigDirectory();
+
+        if ($directory === null) {
+            return $this->check('apache_config', $label, WorkerCheckStatus::Warn,
+                'Could not tell the OS family from /etc/os-release, so the Apache config was not checked.', [], []);
+        }
+
+        $paths = array_values(array_filter(
+            $this->host->listDirectory($directory),
+            fn (string $path): bool => str_ends_with($path, '.conf'),
+        ));
+
+        if ($paths === []) {
+            return $this->check('apache_config', $label, WorkerCheckStatus::Skipped,
+                "No Apache config found in {$directory}.", ['directory' => $directory], []);
+        }
+
+        $problems = [];
+
+        foreach ($paths as $path) {
+            $stat = $this->host->linkStat($path);
+
+            if (($stat['type'] ?? null) === 'link') {
+                $targets = array_filter([$this->host->linkTarget($path), $this->host->resolvePath($path)]);
+
+                foreach ($targets as $target) {
+                    if ($this->startsWithAppDirectory($target)) {
+                        $problems[] = "{$path} links to {$target}. It must be a regular file owned by root, so the web user cannot change what root loads.";
+
+                        break;
+                    }
+                }
+            } elseif (basename($path) === self::APACHE_VHOST_NAME && $stat !== null && ($stat['uid'] !== 0 || ($stat['mode'] & 0022) !== 0)) {
+                $problems[] = sprintf('%s must be owned by root and writable only by root (uid %d, mode %04o).', $path, $stat['uid'], $stat['mode']);
+            }
+        }
+
+        return $problems === []
+            ? $this->check('apache_config', $label, WorkerCheckStatus::Ok, "No Apache config in {$directory} comes from the app folder.", ['directory' => $directory], [])
+            : $this->check('apache_config', $label, WorkerCheckStatus::Fail, implode(' ', $problems), ['directory' => $directory], []);
+    }
+
+    private function apacheConfigDirectory(): ?string
+    {
+        return match ($this->supervisorLocation()[1] ?? null) {
+            'ini' => '/etc/httpd/conf.d',
+            'conf' => '/etc/apache2/sites-enabled',
+            default => null,
+        };
     }
 
     /**

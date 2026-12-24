@@ -56,6 +56,9 @@ trait FakesHostFilesystem
             /** @var array<string, string> realpath results by path; anything else does not resolve */
             public array $resolvedPaths = [];
 
+            /** @var array<string, string> readlink results by path; anything else uses its entry */
+            public array $linkTargets = [];
+
             /** @var array<string, array{exitCode: int, output: string, errorOutput: string}> crontab -l results by user; anything else has no crontab */
             public array $crontabs = [];
 
@@ -200,6 +203,11 @@ trait FakesHostFilesystem
                 return $this->resolvedPaths[$path] ?? null;
             }
 
+            public function linkTarget(string $path): ?string
+            {
+                return $this->linkTargets[$path] ?? $this->resolvedPaths[$path] ?? null;
+            }
+
             public function readCrontab(string $user): array
             {
                 $this->crontabReads[] = $user;
@@ -244,8 +252,8 @@ trait FakesHostFilesystem
 
     /**
      * A fake Rocky Linux box where rconfig:check-worker-user finds nothing
-     * wrong: Horizon runs as apache, and the cron.d file and Supervisor config
-     * are root:root 0644 and run as apache. Tests then break one thing.
+     * wrong: Horizon runs as apache, the cron.d file and Supervisor config are
+     * root:root 0644 and run as apache, and so is the Apache site config. Tests then break one thing.
      */
     protected function fakeHealthyWorkerBox(bool $isRoot = false, bool $isDocker = false): HostFilesystem
     {
@@ -269,6 +277,7 @@ trait FakesHostFilesystem
             'user=apache',
             '',
         ]));
+        $host->putFile('/etc/httpd/conf.d/rconfig-vhost.conf', "<VirtualHost *:80>\nDocumentRoot {$app}/public\n</VirtualHost>\n");
 
         return $host;
     }

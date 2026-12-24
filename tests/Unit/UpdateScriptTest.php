@@ -21,7 +21,7 @@ use Illuminate\Support\Facades\Process;
 const UPDATE_SAFE_TOOLS = [
     'bash', 'env', 'sed', 'awk', 'grep', 'cat', 'tr', 'cut', 'head', 'tail', 'dirname', 'basename',
     'readlink', 'mkdir', 'mktemp', 'rm', 'cp', 'mv', 'date', 'tee', 'find', 'getent', 'stat', 'flock',
-    'touch', 'ls', 'ln',
+    'touch', 'ls', 'ln', 'chmod',
 ];
 
 beforeEach(function () {
@@ -132,7 +132,7 @@ function buildUpdateBin(array $sandbox): void
             fi
             SH,
         'runuser' => <<<'SH'
-            record runuser "$1" "$2"
+            record runuser "$1" "$2" "$4"
             [ "$1" = "-u" ] && [ "$3" = "--" ] || { echo "fake runuser: expected -u USER --" >&2; exit 2; }
             FAKE_AS="$2"; export FAKE_AS
             shift 3
@@ -960,75 +960,148 @@ test('it refuses an unknown option before doing anything', function () {
         ->and(updateCalls($this->sandbox))->toBe([]);
 });
 
-// --- Apache vhost link and security check ---------------------------------------------------------
+// --- Apache site configuration and security check --------------------------------------------------
 
 /**
- * An install set up by the old setup_apache.sh: Apache links to the tracked
- * rconfig-vhost.conf, which holds local edits. .upstream-vhost is what the
- * fake git checkout restores.
+ * An install set up by an old setup_apache.sh: Apache links to a file with
+ * local edits in the app folder. .upstream-vhost is what the fake git checkout
+ * restores. Returns the path Apache loads.
  *
  * @param  array<string, string>  $sandbox
  */
-function linkApacheToTrackedVhost(array $sandbox): void
+function linkApacheIntoApp(array $sandbox, string $file, string $contents = "ServerName netops.example.org\n"): string
 {
-    File::put("{$sandbox['app']}/rconfig-vhost.conf", "ServerName netops.example.org\n");
+    $link = "{$sandbox['apache']}/rconfig-vhost.conf";
+    File::put("{$sandbox['app']}/{$file}", $contents);
     File::put("{$sandbox['app']}/.upstream-vhost", "ServerName YourServerName\n");
-    symlink("{$sandbox['app']}/rconfig-vhost.conf", "{$sandbox['apache']}/rconfig-vhost.conf");
+    symlink("{$sandbox['app']}/{$file}", $link);
+
+    return $link;
 }
 
-test('an old vhost link moves to an untracked copy with the local edits, before the restart, and the tracked file is restored', function () {
-    linkApacheToTrackedVhost($this->sandbox);
-    $app = $this->sandbox['app'];
+/**
+ * Files left in the Apache folder, including hidden staging files.
+ *
+ * @param  array<string, string>  $sandbox
+ * @return list<string>
+ */
+function apacheFolder(array $sandbox): array
+{
+    return array_values(array_diff(scandir($sandbox['apache']), ['.', '..']));
+}
+
+test('a site configuration linked from the app folder becomes a root owned file with the same contents, before the restart', function (string $file) {
+    $link = linkApacheIntoApp($this->sandbox, $file);
 
     $result = runUpdate($this->sandbox);
     $calls = updateCalls($this->sandbox);
 
     expectNoUnplannedBinary($result);
     expect($result->successful())->toBeTrue(updateOutput($result))
-        ->and(readlink("{$this->sandbox['apache']}/rconfig-vhost.conf"))->toBe("{$app}/rconfig-vhost.local.conf")
-        ->and(File::get("{$app}/rconfig-vhost.local.conf"))->toBe("ServerName netops.example.org\n")
-        ->and(File::get("{$app}/rconfig-vhost.conf"))->toBe("ServerName YourServerName\n")
-        ->and(firstCall($calls, 'apachectl configtest'))->toBeLessThan(firstCall($calls, "git -C {$app} checkout -- rconfig-vhost.conf"))
-        ->and(firstCall($calls, "git -C {$app} checkout -- rconfig-vhost.conf"))->toBeLessThan(firstCall($calls, 'systemctl restart httpd'));
+        ->and(is_link($link))->toBeFalse()
+        ->and(File::get($link))->toBe("ServerName netops.example.org\n")
+        ->and(fileperms($link) & 0777)->toBe(0644)
+        ->and(apacheFolder($this->sandbox))->toBe(['rconfig-vhost.conf'])
+        ->and(implode("\n", $calls))->toContain("[root] chown root:root {$this->sandbox['apache']}/.rconfig-vhost.")
+        ->and(firstCall($calls, 'chown root:root'))->toBeLessThan(firstCall($calls, 'systemctl restart httpd'))
+        ->and(firstCall($calls, 'apachectl configtest'))->toBeLessThan(firstCall($calls, 'systemctl restart httpd'));
+
+    // What the web user does to the old file afterwards no longer reaches Apache.
+    File::put("{$this->sandbox['app']}/{$file}", "planted\n");
+    expect(File::get($link))->toBe("ServerName netops.example.org\n");
+})->with(['rconfig-vhost.conf', 'rconfig-vhost.local.conf']);
+
+test('the tracked vhost file is restored once its edits are in the Apache folder', function () {
+    linkApacheIntoApp($this->sandbox, 'rconfig-vhost.conf');
+
+    $result = runUpdate($this->sandbox);
+
+    expect($result->successful())->toBeTrue(updateOutput($result))
+        ->and(File::get("{$this->sandbox['app']}/rconfig-vhost.conf"))->toBe("ServerName YourServerName\n");
 });
 
-test('a rejected Apache config puts the vhost link back, keeps the tracked file and the upgrade finishes', function () {
-    linkApacheToTrackedVhost($this->sandbox);
+test('a link under another name, or one that reaches the app folder through a second link, is replaced too', function () {
     $app = $this->sandbox['app'];
+    $custom = "{$this->sandbox['apache']}/custom.conf";
+    File::put("{$app}/rconfig-vhost.local.conf", "ServerName netops.example.org\n");
+    symlink("{$app}/rconfig-vhost.local.conf", "{$this->sandbox['root']}/available.conf");
+    symlink("{$this->sandbox['root']}/available.conf", $custom);
+
+    $result = runUpdate($this->sandbox);
+
+    expect($result->successful())->toBeTrue(updateOutput($result))
+        ->and(is_link($custom))->toBeFalse()
+        ->and(File::get($custom))->toBe("ServerName netops.example.org\n");
+});
+
+test('the old file is read as the web user, so a link planted in its place cannot make root copy a private file', function () {
+    $app = $this->sandbox['app'];
+    $link = linkApacheIntoApp($this->sandbox, 'rconfig-vhost.local.conf');
+    unlink("{$app}/rconfig-vhost.local.conf");
+    File::put("{$this->sandbox['root']}/shadow", "secret\n");
+    symlink("{$this->sandbox['root']}/shadow", "{$app}/rconfig-vhost.local.conf");
+
+    // The fake runuser refuses, as the kernel would for a file only root can read.
+    $result = runUpdate($this->sandbox, env: ['FAKE_FAIL' => 'runuser -u nobody cat']);
+    $calls = updateCalls($this->sandbox);
+
+    expect(updateOutput($result))->toContain("could not read {$link} as nobody")
+        ->and(firstCall($calls, 'runuser -u nobody cat'))->not->toBeNull()
+        ->and(is_link($link))->toBeTrue()
+        ->and(apacheFolder($this->sandbox))->toBe(['rconfig-vhost.conf']);
+});
+
+test('a dangling link into the app folder is a warning and the upgrade carries on to the final check', function () {
+    $link = linkApacheIntoApp($this->sandbox, 'rconfig-vhost.local.conf');
+    unlink("{$this->sandbox['app']}/rconfig-vhost.local.conf");
+
+    $result = runUpdate($this->sandbox);
+
+    expect(updateOutput($result))->toContain("could not read {$link} as nobody")
+        ->and(firstCall(updateCalls($this->sandbox), 'artisan rconfig:check-worker-user'))->not->toBeNull()
+        ->and(apacheFolder($this->sandbox))->toBe(['rconfig-vhost.conf']);
+});
+
+test('lines that are not in the shipped template are listed for review', function () {
+    $app = $this->sandbox['app'];
+    File::put("{$app}/rconfig-vhost.conf.dist", "<VirtualHost *:80>\nDocumentRoot PWD/public\n</VirtualHost>\n");
+    linkApacheIntoApp($this->sandbox, 'rconfig-vhost.local.conf', "<VirtualHost *:80>\nDocumentRoot {$app}/public\nCustomLog \"|/bin/evil\" combined\n</VirtualHost>\n");
+
+    $output = updateOutput(runUpdate($this->sandbox));
+
+    expect($output)->toContain('are not in the shipped template')
+        ->and($output)->toContain("\nCustomLog \"|/bin/evil\" combined\n")
+        ->and($output)->not->toContain("\nDocumentRoot {$app}/public\n");
+});
+
+test('a rejected Apache config is a warning, and the link is never put back', function () {
+    $link = linkApacheIntoApp($this->sandbox, 'rconfig-vhost.local.conf');
 
     $result = runUpdate($this->sandbox, env: ['FAKE_FAIL' => 'apachectl configtest']);
 
     expectNoUnplannedBinary($result);
     expect($result->successful())->toBeTrue(updateOutput($result))
-        ->and(readlink("{$this->sandbox['apache']}/rconfig-vhost.conf"))->toBe("{$app}/rconfig-vhost.conf")
-        ->and(file_exists("{$app}/rconfig-vhost.local.conf"))->toBeFalse()
-        ->and(File::get("{$app}/rconfig-vhost.conf"))->toBe("ServerName netops.example.org\n")
-        ->and(firstCall(updateCalls($this->sandbox), 'checkout'))->toBeNull()
-        ->and(updateOutput($result))->toContain('so it still links to')
-        ->and(updateOutput($result))->toContain('done. rConfig V8 Core is upgraded.');
+        ->and(is_link($link))->toBeFalse()
+        ->and(updateOutput($result))->toContain('Apache rejects its configuration');
 });
 
-test('the vhost link is left alone when the local copy exists or the link points elsewhere', function (string $case) {
-    $app = $this->sandbox['app'];
-    $link = "{$this->sandbox['apache']}/rconfig-vhost.conf";
-    File::put("{$app}/rconfig-vhost.conf", "ServerName netops.example.org\n");
-    if ($case === 'local copy exists') {
-        File::put("{$app}/rconfig-vhost.local.conf", "ServerName local.example.org\n");
-        symlink("{$app}/rconfig-vhost.conf", $link);
-    } else {
-        File::put("{$this->sandbox['root']}/custom.conf", "ServerName custom.example.org\n");
-        symlink("{$this->sandbox['root']}/custom.conf", $link);
+test('a regular file, or a link that points outside the app folder, is left alone', function (string $case) {
+    $path = "{$this->sandbox['apache']}/rconfig-vhost.conf";
+    $custom = "{$this->sandbox['root']}/custom.conf";
+    File::put($case === 'link' ? $custom : $path, "ServerName custom.example.org\n");
+    if ($case === 'link') {
+        symlink($custom, $path);
     }
-    $before = readlink($link);
 
     $result = runUpdate($this->sandbox);
 
     expect($result->successful())->toBeTrue(updateOutput($result))
-        ->and(readlink($link))->toBe($before)
-        ->and(File::get("{$app}/rconfig-vhost.conf"))->toBe("ServerName netops.example.org\n")
+        ->and(is_link($path))->toBe($case === 'link')
+        ->and(File::get($path))->toBe("ServerName custom.example.org\n")
+        ->and(updateOutput($result))->toContain('nothing to replace')
         ->and(firstCall(updateCalls($this->sandbox), 'apachectl'))->toBeNull()
         ->and(firstCall(updateCalls($this->sandbox), 'checkout'))->toBeNull();
-})->with(['local copy exists', 'link points elsewhere']);
+})->with(['file', 'link']);
 
 test('the Apache security check is downloaded and run with --yes --respect-optout once the app is back up', function () {
     $result = runUpdate($this->sandbox);

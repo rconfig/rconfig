@@ -91,13 +91,61 @@ describe('report', function () {
             ->and($report['fix'])->toBeNull()
             ->and($report['web_user'])->toBe('apache')
             ->and($report['checked_as_root'])->toBeFalse()
-            ->and(array_column($report['checks'], 'key'))->toBe(['horizon', 'scheduler_cron_file', 'root_crontab', 'supervisor_config'])
+            ->and(array_column($report['checks'], 'key'))->toBe(['horizon', 'scheduler_cron_file', 'root_crontab', 'supervisor_config', 'apache_config'])
             ->and(reportCheck($report, 'horizon')['message'])->toBe('Horizon runs as apache (PID 4321).')
             ->and(reportCheck($report, 'scheduler_cron_file')['status'])->toBe(WorkerCheckStatus::Ok)
             ->and(reportCheck($report, 'root_crontab')['status'])->toBe(WorkerCheckStatus::Skipped)
             ->and(reportCheck($report, 'root_crontab')['message'])->toContain('Not running as root')
             ->and(reportCheck($report, 'supervisor_config')['status'])->toBe(WorkerCheckStatus::Ok)
             ->and($this->host->crontabReads)->toBe([]);
+    });
+
+    // --- Apache config ---
+
+    test('Apache config that comes from the app folder fails, however the link gets there', function (string $link, ?string $target, ?string $resolved) {
+        $this->host->pathStats[$link] = ['uid' => 0, 'gid' => 0, 'mode' => 0777, 'type' => 'link'];
+        $this->host->fileContents[$link] = '';
+        $target = str_replace('APP', $this->appDir, (string) $target);
+        $this->host->linkTargets[$link] = $target;
+        if ($resolved !== null) {
+            $this->host->resolvedPaths[$link] = str_replace('APP', $this->appDir, $resolved);
+        }
+
+        $report = workerReport();
+
+        expect(reportCheck($report, 'apache_config')['status'])->toBe(WorkerCheckStatus::Fail)
+            ->and(reportCheck($report, 'apache_config')['message'])->toContain("{$link} links to {$this->appDir}/rconfig-vhost")
+            ->and($report['state'])->toBe('misconfigured')
+            ->and($report['fix'])->toBe("Run sudo ./update.sh from {$this->appDir}");
+    })->with([
+        'direct link' => ['/etc/httpd/conf.d/rconfig-vhost.conf', 'APP/rconfig-vhost.local.conf', 'APP/rconfig-vhost.local.conf'],
+        'another name' => ['/etc/httpd/conf.d/custom.conf', 'APP/rconfig-vhost.conf', 'APP/rconfig-vhost.conf'],
+        'through a second link' => ['/etc/httpd/conf.d/rconfig-vhost.conf', '/etc/httpd/vhosts/rconfig.conf', 'APP/rconfig-vhost.conf'],
+        'dangling' => ['/etc/httpd/conf.d/rconfig-vhost.conf', 'APP/rconfig-vhost.local.conf', null],
+        'the app file is itself a link' => ['/etc/httpd/conf.d/rconfig-vhost.conf', 'APP/rconfig-vhost.local.conf', '/etc/shadow'],
+    ]);
+
+    test('a site config the web user can write fails', function (array $stat) {
+        $this->host->pathStats['/etc/httpd/conf.d/rconfig-vhost.conf'] = array_merge(['uid' => 0, 'gid' => 0, 'mode' => 0644, 'type' => 'file'], $stat);
+
+        expect(reportCheck(workerReport(), 'apache_config')['status'])->toBe(WorkerCheckStatus::Fail);
+    })->with([[['uid' => 48]], [['mode' => 0664]], [['mode' => 0646]]]);
+
+    test('links to other apps and to sites-available are fine on Ubuntu', function () {
+        $this->host = $this->fakeHostFilesystem(osRelease: "NAME=\"Ubuntu\"\nID=ubuntu\n");
+        foreach (['rconfig8' => $this->appDir . '8/rconfig-vhost.conf', 'rconfig-vhost' => '/etc/apache2/sites-available/rconfig-vhost.conf'] as $name => $target) {
+            $link = "/etc/apache2/sites-enabled/{$name}.conf";
+            $this->host->putFile($link, '', ['type' => 'link', 'mode' => 0777]);
+            $this->host->resolvedPaths[$link] = $target;
+        }
+
+        expect(reportCheck(workerReport(), 'apache_config')['status'])->toBe(WorkerCheckStatus::Ok);
+    });
+
+    test('a box with no Apache config is skipped', function () {
+        unset($this->host->pathStats['/etc/httpd/conf.d/rconfig-vhost.conf'], $this->host->fileContents['/etc/httpd/conf.d/rconfig-vhost.conf']);
+
+        expect(reportCheck(workerReport(), 'apache_config')['status'])->toBe(WorkerCheckStatus::Skipped);
     });
 
     // --- Horizon ---
