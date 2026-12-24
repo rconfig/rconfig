@@ -52,6 +52,17 @@ class User extends Authenticatable
         return strcasecmp((string) $this->role, 'admin') === 0;
     }
 
+    /**
+     * Whether this is an SSO account that an administrator has not approved.
+     *
+     * Every path that signs a user in must check this. It requires is_socialite
+     * because is_socialite_approved defaults to 0 for local accounts.
+     */
+    public function isUnapprovedSsoAccount(): bool
+    {
+        return (bool) $this->is_socialite && ! $this->is_socialite_approved;
+    }
+
     public function notificationPreferences(): HasMany
     {
         return $this->hasMany(NotificationUserPreference::class);

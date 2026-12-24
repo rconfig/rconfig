@@ -3,6 +3,8 @@
 use App\Models\User;
 use App\Services\SocialAuth\SocialAuthHandler;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Password;
+use Illuminate\Testing\TestResponse;
 
 beforeEach(function () {
     $this->beginTransaction();
@@ -84,3 +86,45 @@ test('an existing admin is not demoted by signing in through sso', function () {
 
     expect($user->fresh()->role)->toBe('Admin', 'An existing Administrator was demoted by an SSO sign in.');
 });
+
+function resetPasswordFor(User $user): TestResponse
+{
+    return test()->post('/password/reset', [
+        'token' => Password::broker()->createToken($user),
+        'email' => $user->email,
+        'password' => 'NewPassword1!',
+        'password_confirmation' => 'NewPassword1!',
+    ]);
+}
+
+test('a password reset does not sign in an unapproved sso user', function () {
+    $user = User::factory()->create(['is_socialite' => true, 'is_socialite_approved' => false, 'role' => 'User']);
+
+    resetPasswordFor($user)->assertRedirect('/dashboard');
+
+    $this->assertGuest();
+    $this->getJson('/api/user/profile')->assertUnauthorized();
+    expect(Hash::check('NewPassword1!', $user->fresh()->password))->toBeTrue();
+});
+
+test('an unapproved sso user cannot log in with the password they reset', function () {
+    $user = User::factory()->create(['is_socialite' => true, 'is_socialite_approved' => false, 'role' => 'User']);
+
+    resetPasswordFor($user);
+    $this->post('/login', ['username' => $user->email, 'password' => 'NewPassword1!'])
+        ->assertRedirect('/login')
+        ->assertSessionHas('message', 'Your account is not approved to use rConfig yet. Please contact the administrator.');
+
+    $this->assertGuest();
+});
+
+test('a password reset signs in accounts that do not need sso approval', function (bool $isSocialite, bool $isApproved) {
+    $user = User::factory()->create(['is_socialite' => $isSocialite, 'is_socialite_approved' => $isApproved, 'role' => 'User']);
+
+    resetPasswordFor($user)->assertRedirect('/dashboard');
+
+    $this->assertAuthenticatedAs($user);
+})->with([
+    'approved sso account' => [true, true],
+    'local account without the approval flag' => [false, false],
+]);
