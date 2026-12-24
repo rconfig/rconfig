@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - SSO account approval is now checked the same way everywhere a user can be signed in.
 - The Apache site configuration is now a root-owned file in Apache's own folder, and `update.sh` converts existing installs.
 - `rconfig:check-worker-user` now also checks the ownership of the Apache site configuration.
+- The system log viewer is now limited to Admin accounts.
 
 ## [8.3.10] - 2026-12-22
 
