@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Exports\DeviceImportTemplateExport;
+use App\Http\Controllers\Api\ExportController;
 use App\Services\Utilities\PathContainmentService;
 use App\Traits\RespondsWithHttpStatus;
 use Illuminate\Http\JsonResponse;
@@ -29,11 +30,20 @@ class FileDownloadController extends Controller
      * checked to sit inside the export directory, so a caller cannot walk out of
      * it. Every legitimate caller already links to a basename, so this is not a
      * behaviour change for the UI.
+     *
+     * Exports are named after their table and stay on disk, so a file from an Admin only
+     * table is refused here as well as at the export itself.
      */
     public function download_export(Request $request): BinaryFileResponse|JsonResponse
     {
         $filename = basename((string) $request->query('filename', ''));
         $path = export_path() . $filename;
+
+        if (! ExportController::userMayExport($request->user(), pathinfo($filename, PATHINFO_FILENAME))) {
+            activityLogIt(__CLASS__, __FUNCTION__, 'warn', 'FILE DOWNLOAD: ' . $filename . ' requires an administrator account', 'downloader');
+
+            return $this->failureResponse('This action requires an administrator account.', 403);
+        }
 
         if ($filename !== '' && $this->isContainedInExportPath($path)) {
             $logmsg = 'File download: ' . $filename . ' was downloaded';
