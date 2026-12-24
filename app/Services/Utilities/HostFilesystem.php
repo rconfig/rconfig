@@ -164,6 +164,17 @@ class HostFilesystem
     }
 
     /**
+     * Where a symlink points, one level only and without checking that the
+     * target exists, or null when the path is not a symlink.
+     */
+    public function linkTarget(string $path): ?string
+    {
+        $target = @readlink($path);
+
+        return $target === false ? null : $target;
+    }
+
+    /**
      * Reads a user's cron table. Read only: setup_cron.sh is the single place a
      * cron table is changed.
      *

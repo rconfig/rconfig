@@ -13,14 +13,14 @@ use Throwable;
 
 /**
  * Serves rConfig over HTTPS with a self-signed certificate. setup_apache.sh
- * links an HTTP-only vhost from the app folder into Apache; rconfig:ssl-self-signed
+ * writes an HTTP-only vhost into Apache's folder; rconfig:ssl-self-signed
  * calls this to add rconfig-ssl.conf next to it, holding the :443 vhost and a
  * :80 vhost that redirects to it, and to point APP_URL at the new URL. It runs
  * as root from the CLI only: the web user never gets a path to rewrite Apache
  * config.
  *
- * The app's own rconfig-vhost.conf is never edited, because it lives in the
- * git checkout that update.sh pulls. rconfig-ssl.conf sorts before it, so
+ * The HTTP vhost, rconfig-vhost.conf, is never edited, so local changes to it
+ * are safe. rconfig-ssl.conf sorts before it, so
  * Apache matches its :80 redirect first for the same ServerName.
  *
  * Every host change goes through HostFilesystem or the Process facade so tests
@@ -279,7 +279,7 @@ class SelfSignedSslService
                 continue;
             }
 
-            // setup_apache.sh links the vhost in from the app folder: read the target.
+            // On Ubuntu an enabled site is usually a link into sites-available: read the target.
             $target = $this->host->resolvePath($path) ?? $path;
             $contents = $this->host->readFile($target);
 

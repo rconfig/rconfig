@@ -42,8 +42,8 @@
 #                                 so only the test suite's fake binaries run.
 #   RCONFIG_HORIZON_START_WAIT    seconds to wait for Horizon to report
 #                                 RUNNING. Defaults to 30.
-#   RCONFIG_APACHE_VHOST_DIR      folder holding Apache's rconfig-vhost.conf
-#                                 link. Defaults to /etc/httpd/conf.d on the
+#   RCONFIG_APACHE_VHOST_DIR      folder Apache loads site configuration
+#                                 from. Defaults to /etc/httpd/conf.d on the
 #                                 RHEL family and /etc/apache2/sites-enabled
 #                                 on Ubuntu.
 
@@ -314,44 +314,66 @@ fix_ownership() {
     fi
 }
 
-# Older installs link Apache to the tracked rconfig-vhost.conf, which
-# setup_apache.sh edited in place, so any upstream change to it would stop
-# git pull. This moves the link to an untracked copy that keeps every local
-# change, checks the config, then restores the tracked file. On any problem
-# the link is put back and the run carries on.
-move_vhost_off_tracked_file() {
-    local link="$1/rconfig-vhost.conf"
+# Older installs link Apache to a site configuration in the app folder, which
+# the web user can change and Apache loads as root. This replaces every such
+# link with a root owned copy of the same contents, so local edits are kept.
+# The contents are read as the web user, so a link planted in the app folder
+# never makes root copy a file the web user cannot read. The copy is byte for
+# byte, so a rejected config was rejected before too: that is a warning, and
+# the link is never put back. rconfig:check-worker-user fails the run at the
+# end if a link is still there.
+replace_vhost_links() {
+    local dir="$1" link target resolved app_real staged extra ctl found=0
     local tracked="${APP_DIR}/rconfig-vhost.conf"
-    local local_copy="${APP_DIR}/rconfig-vhost.local.conf"
-    local ctl
 
-    if [ -e "${local_copy}" ]; then
-        info "${local_copy} already exists, nothing to move"
-        return 0
-    fi
-    if [ ! -L "${link}" ] || [ "$(readlink -f "${link}")" != "$(readlink -f "${tracked}")" ]; then
-        info "${link} does not link to the tracked rconfig-vhost.conf, nothing to move"
+    app_real="$(readlink -f "${APP_DIR}")"
+    for link in "${dir}"/*.conf; do
+        [ -L "${link}" ] || continue
+        target="$(readlink "${link}")"
+        resolved="$(readlink -f "${link}" || true)"
+        case "${target}" in
+            "${APP_DIR}"/* | "${app_real}"/*) ;;
+            *) case "${resolved}" in "${app_real}"/*) ;; *) continue ;; esac ;;
+        esac
+        found=1
+
+        # Not named *.conf, so Apache never loads it half written.
+        staged="$(mktemp "${dir}/.rconfig-vhost.XXXXXX")"
+        if ! { [ -f "${link}" ] && runuser -u "${WEB_USER}" -- cat "${link}" >"${staged}" && [ -s "${staged}" ]; }; then
+            rm -f "${staged}"
+            warn "could not read ${link} as ${WEB_USER}, so it still links to ${target}. Replace it by hand with a regular file owned by root."
+            continue
+        fi
+        if ! { chown root:root "${staged}" && chmod 0644 "${staged}" && mv -fT "${staged}" "${link}"; }; then
+            rm -f "${staged}"
+            warn "could not replace ${link}, so it still links to ${target}. Replace it by hand with a regular file owned by root."
+            continue
+        fi
+        info "${link} is now a regular file owned by root, with the same contents. Edit it there: ${target} is no longer used."
+
+        if [ -r "${APP_DIR}/rconfig-vhost.conf.dist" ]; then
+            extra="$(sed "s+PWD+${APP_DIR}+g" "${APP_DIR}/rconfig-vhost.conf.dist" | grep -vxFf - "${link}" | tr -cd '[:print:]\t\n' || true)"
+            if [ -n "${extra}" ]; then
+                info "these lines in ${link} are not in the shipped template. Check that you recognise them:"
+                printf '%s\n' "${extra}"
+            fi
+        fi
+
+        # The old setup_apache.sh edited the tracked file in place, which
+        # would stop a later git pull.
+        if [ "${target}" = "${tracked}" ] && [ -d "${APP_DIR}/.git" ]; then
+            as_code_owner git -C "${APP_DIR}" checkout -- rconfig-vhost.conf \
+                || warn "could not restore the tracked rconfig-vhost.conf. Run: cd ${APP_DIR} && git checkout -- rconfig-vhost.conf"
+        fi
+    done
+
+    if [ "${found}" -eq 0 ]; then
+        info "no Apache configuration in ${dir} links into the app folder, nothing to replace"
         return 0
     fi
     ctl="$(command -v apachectl || command -v apache2ctl || true)"
-    if [ -z "${ctl}" ]; then
-        warn "apachectl not found, so ${link} still links to the tracked rconfig-vhost.conf."
-        return 0
-    fi
-
-    if cp -p "${tracked}" "${local_copy}" && ln -sfn "${local_copy}" "${link}" && "${ctl}" configtest; then
-        info "${link} now links to ${local_copy}"
-    else
-        ln -sfn "${tracked}" "${link}" || warn "could not put ${link} back. Run: ln -sfn ${tracked} ${link}"
-        rm -f "${local_copy}"
-        warn "could not move ${link} to ${local_copy}, so it still links to ${tracked}. See the errors above. The next update tries again."
-        return 0
-    fi
-
-    if [ -d "${APP_DIR}/.git" ] && as_code_owner git -C "${APP_DIR}" checkout -- rconfig-vhost.conf; then
-        info "restored the tracked rconfig-vhost.conf, your changes are kept in ${local_copy}"
-    else
-        warn "could not restore the tracked rconfig-vhost.conf. Run: cd ${APP_DIR} && git checkout -- rconfig-vhost.conf"
+    if [ -n "${ctl}" ] && ! "${ctl}" configtest; then
+        warn "Apache rejects its configuration, see above. Fix it, then restart Apache."
     fi
 }
 
@@ -749,9 +771,9 @@ main() {
 
     # --- Web server ----------------------------------------------------------
 
-    # Before the restart, so Apache loads the moved link.
-    step "Apache vhost link"
-    move_vhost_off_tracked_file "${RCONFIG_APACHE_VHOST_DIR:-${apache_vhost_dir}}"
+    # Before the restart, so Apache loads the new file.
+    step "Apache site configuration"
+    replace_vhost_links "${RCONFIG_APACHE_VHOST_DIR:-${apache_vhost_dir}}"
 
     # PHP under php-fpm keeps its opcache across an Apache restart, so any
     # active php-fpm unit is restarted too.

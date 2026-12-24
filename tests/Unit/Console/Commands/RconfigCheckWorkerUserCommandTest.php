@@ -128,8 +128,8 @@ test('--json prints the whole report and nothing else', function () {
         ->and($json['web_user'])->toBe('apache')
         ->and($json['checked_as_root'])->toBeFalse()
         ->and($json['fix'])->toBeNull()
-        ->and(array_column($json['checks'], 'key'))->toBe(['horizon', 'scheduler_cron_file', 'root_crontab', 'supervisor_config'])
-        ->and(array_column($json['checks'], 'status'))->toBe(['ok', 'ok', 'skipped', 'ok'])
+        ->and(array_column($json['checks'], 'key'))->toBe(['horizon', 'scheduler_cron_file', 'root_crontab', 'supervisor_config', 'apache_config'])
+        ->and(array_column($json['checks'], 'status'))->toBe(['ok', 'ok', 'skipped', 'ok', 'ok'])
         ->and(array_keys($json['checks'][0]))->toBe(['key', 'label', 'status', 'message', 'details'])
         ->and($json['checks'][0]['details'])->toBe(['processes' => [['pid' => 4321, 'user' => 'apache']]]);
 });
