@@ -13,6 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `rconfig:check-worker-user` now also checks the ownership of the Apache site configuration.
 - The system log viewer is now limited to Admin accounts.
 
+### Changed
+- In Docker, Apache logs now go to the container output instead of `storage/logs`.
+- The in-app REST API guide now shows the `apitoken` header only.
+- The System Log Viewer and Queue Manager links now show only for Admin accounts.
+
 ## [8.3.10] - 2026-12-22
 
 ### Security
