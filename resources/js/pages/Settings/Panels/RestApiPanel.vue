@@ -1,5 +1,5 @@
 <script setup>
-import { computed, getCurrentInstance, ref } from "vue";
+import { ref } from "vue";
 import { useRouter } from "vue-router";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
@@ -12,16 +12,14 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Maximize2 } from "lucide-vue-next";
 import RestApiToken from "@/pages/Settings/Panels/Components/RestApiToken.vue";
+import { useIsAdmin } from "@/composables/useIsAdmin";
 
 const router = useRouter();
 const activeTab = ref("token");
 
 // Every token has full Admin rights, so only Admin accounts can manage tokens.
 // The server enforces this; here we avoid showing a list that would return 403.
-// The role is matched case insensitively, as User::isAdmin() does on the server.
-const userRole =
-  getCurrentInstance()?.appContext.config.globalProperties.$userRole ?? "";
-const isAdmin = computed(() => String(userRole).toLowerCase() === "admin");
+const isAdmin = useIsAdmin();
 
 function navigateToDocs() {
   router.push("/settings/restapi-docs/get-started");

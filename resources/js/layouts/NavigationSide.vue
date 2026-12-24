@@ -12,10 +12,14 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { inject, ref, onMounted, onBeforeUnmount } from "vue";
 import { useConfigs } from "@/pages/Configs/useConfigs";
 import { useInventory } from "@/pages/Inventory/useInventory";
+import { useIsAdmin } from "@/composables/useIsAdmin";
 import { useNavigationSide } from "./useNavigationSide";
 
 // Get the userId from inject
 const userid = inject("userid");
+
+// The log viewer and Horizon are Admin only
+const isAdmin = useIsAdmin();
 
 // Use the composable to get all navigation functionality and state
 const { sideNavSettingsIsOpen,sideNavExtLinksIsOpen, sideNavFavLinksIsOpen, externalLinks, externalLinksDialogKey, favoritesStore, notificationsLength, panelElement, closeNav, closeExtDialog, removeExternalLink, notificationsCount, navToSettingsUpgrade, openSheet } = useNavigationSide(userid);
@@ -324,6 +328,7 @@ const toggleFavorite = (viewId) => {
 									<CollapsibleContent>
 										<div>
 											<router-link
+												v-if="isAdmin"
 												to="/log-viewer"
 												target="_blank"
 												class="transition ease-in-out delay-150 flex items-center mb-[0.1rem] text-sm rounded-md cursor-pointer hover:bg-rcgray-600"
@@ -338,6 +343,7 @@ const toggleFavorite = (viewId) => {
 												</div>
 											</router-link>
 											<router-link
+												v-if="isAdmin"
 												to="/horizon/dashboard"
 												target="_blank"
 												class="transition ease-in-out delay-150 flex items-center mb-[0.1rem] text-sm rounded-md cursor-pointer hover:bg-rcgray-600"
