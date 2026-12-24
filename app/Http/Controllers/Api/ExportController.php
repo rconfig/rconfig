@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Exports\ModelExport;
 use App\Http\Controllers\Controller;
+use App\Models\User;
 use App\Traits\RespondsWithHttpStatus;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Schema;
@@ -58,6 +59,15 @@ class ExportController extends Controller
     ];
 
     /**
+     * Tables that hold account data. User administration is Admin only, so their exports are too.
+     *
+     * @var array<int, string>
+     */
+    public const ADMIN_ONLY_TABLES = [
+        'users',
+    ];
+
+    /**
      * List every base table in the current database, regardless of driver.
      *
      * @return array<int, string>
@@ -77,15 +87,32 @@ class ExportController extends Controller
         return array_values(array_diff(self::listAllBaseTables(), self::EXCLUDED_TABLES));
     }
 
+    /**
+     * Whether the user may export this table, or download a file that was exported from it.
+     */
+    public static function userMayExport(?User $user, string $table): bool
+    {
+        return ! in_array(strtolower($table), self::ADMIN_ONLY_TABLES, true) || ($user?->isAdmin() ?? false);
+    }
+
     public function listTables()
     {
-        return $this->successResponse('List of exportable tables.', ['tables' => self::exportableTables()]);
+        $tables = array_values(array_filter(
+            self::exportableTables(),
+            fn (string $table): bool => self::userMayExport(auth()->user(), $table)
+        ));
+
+        return $this->successResponse('List of exportable tables.', ['tables' => $tables]);
     }
 
     public function export($table)
     {
         if (! in_array($table, self::exportableTables(), true)) {
             return $this->respondNotFound('Table is not exportable.');
+        }
+
+        if (! self::userMayExport(auth()->user(), $table)) {
+            return $this->failureResponse('This action requires an administrator account.', 403);
         }
 
         $modelName = 'App\\Models\\' . Str::studly(Str::singular($table));

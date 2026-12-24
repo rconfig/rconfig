@@ -60,6 +60,8 @@ function exportModelsWithEncryptedCasts(): array
 }
 
 test('it can get the list of exportable tables', function () {
+    $this->actingAs(User::factory()->create(['role' => 'Admin']));
+
     $response = $this->get('/api/settings/export/list-tables');
     $response->assertStatus(200);
     expect($response->json()['data'])->toHaveKey('tables');
@@ -80,6 +82,8 @@ test('it can get the list of exportable tables', function () {
 });
 
 test('it can export a table', function () {
+    $this->actingAs(User::factory()->create(['role' => 'Admin']));
+
     // https://docs.laravel-excel.com/3.1/exports/testing.html#testing-downloads
     $table = 'users';
     User::factory()->create(['username' => 'export-listed-user']);
@@ -105,6 +109,42 @@ test('it can export a table', function () {
     expect($headings)->not->toContain('password');
     expect($headings)->not->toContain('remember_token');
     expect($csv)->toContain('export-listed-user');
+});
+
+test('a standard user is not offered the users table but keeps every other table', function () {
+    $tables = $this->get('/api/settings/export/list-tables')->assertOk()->json('data.tables');
+
+    expect($tables)->toBeList()->not->toContain('users');
+    expect($tables)->toEqualCanonicalizing(array_values(array_diff(ExportController::exportableTables(), ['users'])));
+});
+
+test('a standard user cannot export the users table', function () {
+    $this->get('/api/settings/export/get-table/users')->assertForbidden();
+
+    expect(Storage::disk('rconfig_exports')->allFiles())->toBe([]);
+});
+
+test('a standard user can still export other tables', function () {
+    $this->get('/api/settings/export/get-table/vendors')->assertOk();
+
+    Storage::disk('rconfig_exports')->assertExists('vendors.csv');
+});
+
+test('the users export contains no sso tokens', function () {
+    $this->actingAs(User::factory()->create([
+        'role' => 'Admin',
+        'microsoft_token' => 'export-sentinel-access-token',
+        'microsoft_refresh_token' => 'export-sentinel-refresh-token',
+    ]));
+
+    $this->get('/api/settings/export/get-table/users')->assertOk();
+
+    $csv = (string) Storage::disk('rconfig_exports')->get('users.csv');
+    expect(exportCsvHeadings($csv))->toContain('microsoft_id')
+        ->not->toContain('microsoft_token')
+        ->not->toContain('microsoft_refresh_token');
+    expect($csv)->not->toContain('export-sentinel-access-token');
+    expect($csv)->not->toContain('export-sentinel-refresh-token');
 });
 
 test('an excluded table cannot be exported', function (string $table) {

@@ -19,6 +19,8 @@ class User extends Authenticatable
     protected $hidden = [
         'password',
         'remember_token',
+        'microsoft_token',
+        'microsoft_refresh_token',
     ];
     protected $casts = [
         'email_verified_at' => 'datetime',

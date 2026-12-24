@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Apache site configuration is now a root-owned file in Apache's own folder, and `update.sh` converts existing installs.
 - `rconfig:check-worker-user` now also checks the ownership of the Apache site configuration.
 - The system log viewer is now limited to Admin accounts.
+- Exporting the users table is now limited to Admin accounts, and user data no longer includes SSO tokens.
 
 ### Changed
 - In Docker, Apache logs now go to the container output instead of `storage/logs`.

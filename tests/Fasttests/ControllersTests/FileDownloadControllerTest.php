@@ -34,6 +34,20 @@ test('it downloads a file that lives in the export directory', function () {
     expect($response->streamedContent())->toBe(EXPORT_CONTENTS);
 });
 
+test('it refuses a standard user an existing users export', function (string $filename) {
+    withUsersExport(function () use ($filename) {
+        $this->get('/download-export?filename=' . $filename . '&type=export')->assertForbidden();
+    });
+})->with(['users.csv', 'nested/users.csv', 'users.csv/']);
+
+test('it serves an existing users export to an admin', function () {
+    $this->actingAs(User::factory()->create(['role' => 'Admin']));
+
+    withUsersExport(function () {
+        $this->get('/download-export?filename=users.csv&type=export')->assertOk()->assertDownload('users.csv');
+    });
+});
+
 test('it refuses to traverse out of the export directory to the env file', function () {
     $response = $this->get('/download-export?filename=../../../../.env&type=export');
 
@@ -127,6 +141,28 @@ test('it requires an authenticated user', function () {
 
     $response->assertRedirect('/login');
 });
+
+/**
+ * Run the callback with a users export on disk. The name is fixed, so a real export may be
+ * here already: that file is used as it is and never deleted.
+ */
+function withUsersExport(Closure $callback): void
+{
+    $path = export_path() . 'users.csv';
+    $created = ! File::exists($path);
+
+    if ($created) {
+        File::put($path, EXPORT_CONTENTS);
+    }
+
+    try {
+        $callback();
+    } finally {
+        if ($created) {
+            File::delete($path);
+        }
+    }
+}
 
 /**
  * The endpoint answers a rejected download with the legacy 200 plus error body shape.
