@@ -28,6 +28,7 @@ yarn-error.log
 
 # Local, non public Claude guidance (edition boundary, Pro comparison notes)
 CLAUDE.local.md
+SECURITY-ADVISORY-PROCESS.local.md
 .claude/settings.local.json
 
 # Everything else under .claude is local scratch (evidence docs, local settings).
