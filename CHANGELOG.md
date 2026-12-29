@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `rconfig:ssl-self-signed` is replaced by `sudo ./setup_ssl.sh`, which takes the same options.
 - New installs use `setup_vendor.sh` for Composer, and `v8core:install` must run as the web user.
 - `rconfig:setup-cron` no longer writes the cron file; run `sudo ./setup_cron.sh`.
+- Commands shown in the web interface now run as the web user, and the Update page uses `update.sh`.
 - `setup_supervisor.sh` and `update.sh` now refuse a hand-edited `horizon_supervisor.ini`, and `rconfig:check-worker-user` flags unexpected Supervisor sections.
 
 ### Changed

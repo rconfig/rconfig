@@ -27,5 +27,6 @@
       <script id="app-config" type="application/json">
     {!! json_encode([
         'appDirPath' => rconfig_appdir_path(),  
+        'artisanCommand' => rtrim(rconfig_artisan_as_web_user('')),
     ], JSON_UNESCAPED_SLASHES|JSON_HEX_TAG|JSON_HEX_APOS|JSON_HEX_AMP|JSON_HEX_QUOT) !!}
   </script>

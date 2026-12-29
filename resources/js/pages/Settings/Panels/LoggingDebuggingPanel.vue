@@ -6,14 +6,16 @@ import { useCopy } from "@/composables/useCopy";
 
 const { copyItem, activeCopyIcon } = useCopy();
 const formatters = inject("formatters");
+const appDirPath = inject("appDirPath", "/var/www/html/rconfig");
+const artisanCommand = inject("artisanCommand", "php artisan");
 
 // Debugging code steps
 const debuggingCode = computed(() => ({
-	step1: `cd /var/www/html/rconfig/current`,
+	step1: `cd ${appDirPath}`,
 	step2: `vi .env`,
 	step3: `APP_DEBUG=true`,
 	step4: `Save and exit the editor`,
-	step5: `php artisan rconfig:clear-all`,
+	step5: `${artisanCommand} rconfig:clear-all`,
 }));
 </script>
 
