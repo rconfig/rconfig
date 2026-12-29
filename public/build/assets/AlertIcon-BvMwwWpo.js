@@ -1,0 +1,1 @@
+import{Eo as e,Qo as t,Zo as n,pi as r,ro as i}from"./app-ngfpnpWO.js";var a={__name:`AlertIcon`,props:{width:{type:Number,default:16},height:{type:Number,default:16},class:{type:String,default:``}},setup(a){let o=a;return(s,c)=>(e(),i(n(r),{width:a.width,height:a.height,class:t(o.class)},null,8,[`width`,`height`,`class`]))}};export{a as default};

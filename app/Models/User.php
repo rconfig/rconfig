@@ -19,6 +19,8 @@ class User extends Authenticatable
     protected $hidden = [
         'password',
         'remember_token',
+        'microsoft_token',
+        'microsoft_refresh_token',
     ];
     protected $casts = [
         'email_verified_at' => 'datetime',
@@ -50,6 +52,17 @@ class User extends Authenticatable
     public function isAdmin(): bool
     {
         return strcasecmp((string) $this->role, 'admin') === 0;
+    }
+
+    /**
+     * Whether this is an SSO account that an administrator has not approved.
+     *
+     * Every path that signs a user in must check this. It requires is_socialite
+     * because is_socialite_approved defaults to 0 for local accounts.
+     */
+    public function isUnapprovedSsoAccount(): bool
+    {
+        return (bool) $this->is_socialite && ! $this->is_socialite_approved;
     }
 
     public function notificationPreferences(): HasMany
@@ -98,6 +111,10 @@ class User extends Authenticatable
     {
         $query = static::whereNotNull('created_at')
             ->where('get_notifications', true);
+
+        if ($type?->isAdminOnly()) {
+            $query->whereRaw('LOWER(role) = ?', ['admin']);
+        }
 
         if ($type && $channel) {
             $query->where(function ($q) use ($type, $channel) {

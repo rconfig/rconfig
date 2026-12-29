@@ -1,9 +1,12 @@
 <script setup>
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { MoreVertical, Edit, Copy, Trash2, FileX, TvMinimalPlay, MonitorOff, Trash, Eye } from "lucide-vue-next";
+import { useIsAdmin } from "@/composables/useIsAdmin";
 import { useRouter } from "vue-router"; // Added missing useRouter import
 
 const router = useRouter();
+/** "Purge Failed Configs" opens the Data Purge page, which is Admin only. */
+const isAdmin = useIsAdmin();
 
 const emits = defineEmits(["openDeviceEdit", "onDelete", "onPurge", "openDeviceClone", "onDisable", "onEnable"]);
 
@@ -118,7 +121,7 @@ function onPurge() {
 					</DropdownMenuShortcut>
 				</DropdownMenuItem>
 				<DropdownMenuItem
-					v-if="showEditBtn"
+					v-if="showEditBtn && isAdmin"
 					class="cursor-pointer hover:bg-rcgray-600 group"
 					@click="onPurge()"
 				>

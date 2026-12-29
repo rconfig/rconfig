@@ -8,9 +8,10 @@ use Illuminate\Support\Facades\Cache;
 
 /**
  * Checks that this install runs nothing as root: Horizon, the scheduler cron
- * file, root's cron table and the Supervisor config. rconfig:check-worker-user
- * and the WorkerPrivilegeCheck dashboard check both read report(), so they
- * never disagree. Add a new check here, never in either caller.
+ * file, root's cron table and the Supervisor config, and that the web user
+ * cannot change the Apache config root loads or the application code.
+ * rconfig:check-worker-user and the WorkerPrivilegeCheck dashboard check both
+ * read report(), so they never disagree. Add a new check here, never in either caller.
  *
  * Only things that belong to this app folder count, so rConfig PRO's Horizon,
  * cron line or Supervisor file on a shared box is never mistaken for Core's.
@@ -38,6 +39,23 @@ class WorkerUserCheckService
      * they provably run this app folder.
      */
     private const LEGACY_SUPERVISOR_NAMES = ['horizon_supervisor.ini', 'horizon_supervisor.conf'];
+
+    /**
+     * Where setup_apache.sh writes the site config, in the folder from
+     * apacheConfigDirectory().
+     */
+    private const APACHE_VHOST_NAME = 'rconfig-vhost.conf';
+
+    /**
+     * The only paths in the app folder the web user may change. Keep in step
+     * with setup_permissions.sh.
+     */
+    private const WEB_WRITABLE_PATHS = ['storage', 'bootstrap/cache', '.env'];
+
+    /**
+     * How many wrongly owned paths to name before the check stops looking.
+     */
+    private const CODE_OWNERSHIP_EXAMPLES = 5;
 
     public function __construct(private readonly HostFilesystem $host) {}
 
@@ -125,6 +143,8 @@ class WorkerUserCheckService
             $this->cronFileCheck($webUser),
             $this->rootCrontabCheck($isRoot),
             $this->supervisorConfigCheck($webUser),
+            $this->apacheConfigCheck(),
+            $this->codeOwnershipCheck($webUser),
         ];
 
         [$state, $summary] = $this->overallState($checks);
@@ -266,7 +286,7 @@ class WorkerUserCheckService
             }
 
             return $this->check('root_crontab', $label, WorkerCheckStatus::Skipped,
-                "Not running as root, so root's cron table was not read. Run this check with sudo to include it.",
+                "Not running as root, so root's cron table was not read. sudo ./setup_cron.sh removes any old rConfig line from it.",
                 ['read' => false], []);
         }
 
@@ -322,15 +342,8 @@ class WorkerUserCheckService
             $problems[] = $fileEvidence === ['missing'] ? "{$path} is missing, so Supervisor does not run Horizon for this install." : $problem;
             $evidence = $fileEvidence;
         } else {
-            $problems = $this->ownershipProblems($path);
-            $userProblem = $this->supervisorUserProblem($path, $webUser);
-
-            if ($userProblem !== null) {
-                $problems[] = $userProblem[0];
-                $evidence[] = $userProblem[1];
-            } else {
-                $evidence[] = 'web';
-            }
+            [$contentProblems, $evidence] = $this->supervisorContentProblems($path, $webUser);
+            $problems = [...$this->ownershipProblems($path), ...$contentProblems];
         }
 
         $legacy = $this->legacySupervisorFiles($directory);
@@ -347,6 +360,167 @@ class WorkerUserCheckService
         }
 
         return $this->check('supervisor_config', $label, WorkerCheckStatus::Fail, implode(' ', $problems), $details, array_values(array_unique($evidence)));
+    }
+
+    /**
+     * Apache loads its config as root, so none of it may come from this app
+     * folder, which the web user owns. Files are not required to exist: the
+     * site may be set up under another name or on another web server.
+     *
+     * @return array{key: string, label: string, status: WorkerCheckStatus, message: string, details: array<string, mixed>, evidence: list<string>}
+     */
+    private function apacheConfigCheck(): array
+    {
+        $label = 'Apache config';
+        $directory = $this->apacheConfigDirectory();
+
+        if ($directory === null) {
+            return $this->check('apache_config', $label, WorkerCheckStatus::Warn,
+                'Could not tell the OS family from /etc/os-release, so the Apache config was not checked.', [], []);
+        }
+
+        $paths = array_values(array_filter(
+            $this->host->listDirectory($directory),
+            fn (string $path): bool => str_ends_with($path, '.conf'),
+        ));
+
+        if ($paths === []) {
+            return $this->check('apache_config', $label, WorkerCheckStatus::Skipped,
+                "No Apache config found in {$directory}.", ['directory' => $directory], []);
+        }
+
+        $problems = [];
+
+        foreach ($paths as $path) {
+            $stat = $this->host->linkStat($path);
+
+            if (($stat['type'] ?? null) === 'link') {
+                $targets = array_filter([$this->host->linkTarget($path), $this->host->resolvePath($path)]);
+
+                foreach ($targets as $target) {
+                    if ($this->startsWithAppDirectory($target)) {
+                        $problems[] = "{$path} links to {$target}. It must be a regular file owned by root, so the web user cannot change what root loads.";
+
+                        break;
+                    }
+                }
+            } elseif (basename($path) === self::APACHE_VHOST_NAME && $stat !== null && ($stat['uid'] !== 0 || ($stat['mode'] & 0022) !== 0)) {
+                $problems[] = sprintf('%s must be owned by root and writable only by root (uid %d, mode %04o).', $path, $stat['uid'], $stat['mode']);
+            }
+        }
+
+        return $problems === []
+            ? $this->check('apache_config', $label, WorkerCheckStatus::Ok, "No Apache config in {$directory} comes from the app folder.", ['directory' => $directory], [])
+            : $this->check('apache_config', $label, WorkerCheckStatus::Fail, implode(' ', $problems), ['directory' => $directory], []);
+    }
+
+    /**
+     * Root runs the scripts in this app folder, so the web user must not be
+     * able to change the code. A folder above it that the web user can change
+     * is a warning only: the whole app folder could be swapped, but that folder
+     * is not Core's to fix.
+     *
+     * @return array{key: string, label: string, status: WorkerCheckStatus, message: string, details: array<string, mixed>, evidence: list<string>}
+     */
+    private function codeOwnershipCheck(string $webUser): array
+    {
+        $label = 'Application files';
+        $root = base_path();
+
+        if ($this->host->linkStat($root) === null) {
+            return $this->check('code_ownership', $label, WorkerCheckStatus::Warn,
+                "{$root} could not be read, so its file owners were not checked.", [], []);
+        }
+
+        $writable = $this->writableCode($root, $webUser);
+
+        if ($writable !== []) {
+            $more = count($writable) === self::CODE_OWNERSHIP_EXAMPLES ? ' There may be more.' : '';
+
+            return $this->check('code_ownership', $label, WorkerCheckStatus::Fail,
+                "{$webUser} can change application files that must belong to root: " . implode(', ', $writable) . ".{$more}",
+                ['paths' => $writable], []);
+        }
+
+        $parents = [];
+
+        for ($parent = dirname($root); $parent !== dirname($parent); $parent = dirname($parent)) {
+            if ($this->canBeChangedBy($this->host->linkStat($parent), $webUser)) {
+                $parents[] = $parent;
+            }
+        }
+
+        if ($parents !== []) {
+            return $this->check('code_ownership', $label, WorkerCheckStatus::Warn,
+                "The application files belong to root, but {$webUser} can change " . implode(', ', $parents)
+                . ', and so could replace the whole folder. Give it to root if nothing else on this server needs it.',
+                ['paths' => $parents], []);
+        }
+
+        return $this->check('code_ownership', $label, WorkerCheckStatus::Ok,
+            "{$webUser} can only change " . implode(', ', self::WEB_WRITABLE_PATHS) . " in {$root}.", [], []);
+    }
+
+    /**
+     * Paths in the app folder the web user can change and should not, up to
+     * CODE_OWNERSHIP_EXAMPLES. Symlinks are never followed.
+     *
+     * @return list<string>
+     */
+    private function writableCode(string $root, string $webUser): array
+    {
+        $allowed = array_map(fn (string $path): string => "{$root}/{$path}", self::WEB_WRITABLE_PATHS);
+        $found = [];
+        $paths = [$root];
+
+        // $paths grows as folders are read, so the top level is checked first.
+        for ($index = 0; isset($paths[$index]) && count($found) < self::CODE_OWNERSHIP_EXAMPLES; $index++) {
+            $path = $paths[$index];
+            $stat = $this->host->linkStat($path);
+
+            if ($this->canBeChangedBy($stat, $webUser)) {
+                $found[] = $path;
+            }
+
+            if (($stat['type'] ?? null) === 'dir') {
+                array_push($paths, ...array_diff($this->host->listDirectory($path), $allowed));
+            }
+        }
+
+        return $found;
+    }
+
+    /**
+     * Whether the user owns a path, or it is writable by everyone or by a
+     * group other than root's. A symlink's own mode means nothing, and a
+     * sticky folder only lets a user replace their own files.
+     *
+     * @param  array{uid: int, gid: int, mode: int, type: string}|null  $stat
+     */
+    private function canBeChangedBy(?array $stat, string $user): bool
+    {
+        if ($stat === null) {
+            return false;
+        }
+
+        if ($stat['uid'] !== 0 && $this->host->userName($stat['uid']) === $user) {
+            return true;
+        }
+
+        if ($stat['type'] === 'link' || ($stat['mode'] & 01000) !== 0) {
+            return false;
+        }
+
+        return ($stat['mode'] & 0002) !== 0 || (($stat['mode'] & 0020) !== 0 && $stat['gid'] !== 0);
+    }
+
+    private function apacheConfigDirectory(): ?string
+    {
+        return match ($this->supervisorLocation()[1] ?? null) {
+            'ini' => '/etc/httpd/conf.d',
+            'conf' => '/etc/apache2/sites-enabled',
+            default => null,
+        };
     }
 
     /**
@@ -392,31 +566,107 @@ class WorkerUserCheckService
     }
 
     /**
-     * What is wrong with the user= line of this install's program, with the
-     * evidence it gives. Supervisor runs a program with no user= as the user
-     * supervisord runs as, which is root.
+     * What is wrong with the sections of this install's Supervisor config,
+     * with the evidence they give. The file may hold Horizon's program and
+     * nothing else, because supervisord runs whatever is in it as root unless
+     * user= says otherwise. supervisord opens the log files itself, as root,
+     * so they must stay /dev/null.
      *
-     * @return array{0: string, 1: string}|null
+     * @return array{0: list<string>, 1: list<string>}
      */
-    private function supervisorUserProblem(string $path, string $webUser): ?array
+    private function supervisorContentProblems(string $path, string $webUser): array
     {
         $contents = $this->host->readFile($path);
 
         if ($contents === null) {
-            return ["{$path} could not be read.", 'other'];
+            return [["{$path} could not be read."], ['other']];
         }
 
-        if (! preg_match_all('/^\s*user\s*=\s*(\S+)/m', $contents, $matches)) {
-            return ["{$path} has no user= line, so Supervisor runs Horizon as root.", 'root'];
+        $expected = 'program:' . self::SUPERVISOR_PROGRAM;
+        $sections = $this->supervisorSections($contents);
+        $problems = [];
+        $evidence = [];
+
+        if (! isset($sections[$expected])) {
+            $problems[] = "{$path} has no [{$expected}] section, so Supervisor does not run Horizon from it.";
+            $evidence[] = 'other';
         }
 
-        $users = array_values(array_unique($matches[1]));
+        foreach ($sections as $section => $options) {
+            $section = (string) $section;
 
-        if ($users === [$webUser]) {
-            return null;
+            if ($section !== $expected) {
+                $problems[] = "{$path} has an unexpected section [{$section}]. Only [{$expected}] is allowed.";
+            }
+
+            if (preg_match('/^(program|eventlistener|fcgi-program):/', $section) !== 1) {
+                continue;
+            }
+
+            $users = array_values(array_unique($options['user'] ?? []));
+
+            if ($users === []) {
+                $problems[] = $section === $expected
+                    ? "{$path} has no user= line, so Supervisor runs Horizon as root."
+                    : "[{$section}] has no user= line, so Supervisor runs it as root.";
+                $evidence[] = 'root';
+            } elseif ($users !== [$webUser]) {
+                $problems[] = ($section === $expected ? $path : "[{$section}]") . ' sets user=' . implode(', user=', $users) . ", not {$webUser}.";
+                $evidence[] = array_intersect(['root', '0'], $users) !== [] ? 'root' : 'other';
+            } else {
+                $evidence[] = 'web';
+            }
+
+            foreach (['stdout_logfile', 'stderr_logfile'] as $key) {
+                foreach (array_diff($options[$key] ?? [], ['/dev/null']) as $logFile) {
+                    $problems[] = "{$path} sets {$key}={$logFile} in [{$section}], which Supervisor opens as root. It must be /dev/null.";
+                }
+            }
         }
 
-        return ["{$path} sets user=" . implode(', user=', $users) . ", not {$webUser}.", in_array('root', $users, true) ? 'root' : 'other'];
+        return [$problems, array_values(array_unique($evidence))];
+    }
+
+    /**
+     * The sections of a Supervisor config, each with every value its options
+     * are given. Follows Python's configparser, which Supervisor uses: a line
+     * indented deeper than the option above it continues that option, option
+     * names ignore case, = and : both separate, and ; or # starts a comment at
+     * the start of a line or after a space.
+     *
+     * @return array<string, array<string, list<string>>>
+     */
+    private function supervisorSections(string $contents): array
+    {
+        $sections = [];
+        $section = null;
+        $optionIndent = null;
+
+        foreach (preg_split('/\r\n|\r|\n/', $contents) ?: [] as $line) {
+            $line = rtrim(preg_replace('/(^|\s)[;#].*$/', '', $line) ?? $line);
+            $text = ltrim($line);
+
+            if ($text === '') {
+                continue;
+            }
+
+            $indent = strlen($line) - strlen($text);
+
+            if ($optionIndent !== null && $indent > $optionIndent) {
+                continue;
+            }
+
+            if (preg_match('/^\[([^\]]+)\]/', $text, $matches) === 1) {
+                $section = $matches[1];
+                $sections[$section] ??= [];
+                $optionIndent = null;
+            } elseif ($section !== null && preg_match('/^(.*?)\s*[=:]\s*(.*)$/', $text, $matches) === 1) {
+                $sections[$section][strtolower($matches[1])][] = $matches[2];
+                $optionIndent = $indent;
+            }
+        }
+
+        return $sections;
     }
 
     /**

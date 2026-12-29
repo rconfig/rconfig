@@ -70,7 +70,7 @@ class RedisSecure extends Command
             return self::FAILURE;
         }
 
-        $this->components->info('Redis is now secured. Verify with: php artisan rconfig:redis-security-check');
+        $this->components->info('Redis is now secured. Verify with: ' . rconfig_artisan_as_web_user('rconfig:redis-security-check'));
 
         return self::SUCCESS;
     }

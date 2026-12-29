@@ -24,8 +24,6 @@ import { useCopy } from "@/composables/useCopy";
 import { useRouter } from "vue-router";
 
 const activeTab = ref("curl");
-const browserExample =
-  "https://your-rconfig-server.com/api/v1/devices?apitoken=YOUR_API_TOKEN";
 const curlExample =
   'curl -i -H "Accept: application/json" -H "Content-Type: application/json" -H "apitoken: YOUR_API_TOKEN" https://your-rconfig-server.com/api/v1/devices';
 const router = useRouter();
@@ -34,7 +32,6 @@ const { copyItem, activeCopyIcon } = useCopy();
 // Track copy states for each button
 const hasCopied = ref({
   main: false,
-  browser: false,
 });
 
 // Track copy states for endpoints
@@ -121,7 +118,7 @@ const endpoints = reactive([
 				class="mt-4"
 				variant="dark"
 				title="Important"
-				message="All API requests require authentication. Make sure to include your API token in the header or as a URL parameter."
+				message="All API requests require authentication. Make sure to include your API token in the apitoken header."
 			/>
 
 			<div class="border-t pt-6">
@@ -139,9 +136,6 @@ const endpoints = reactive([
 						</TabsTrigger>
 						<TabsTrigger value="postman">
 							Postman
-						</TabsTrigger>
-						<TabsTrigger value="browser">
-							Browser
 						</TabsTrigger>
 					</TabsList>
 
@@ -232,39 +226,6 @@ const endpoints = reactive([
 							title="Tip"
 							message="You can create a Postman collection to save all your API requests for future use."
 						/>
-					</TabsContent>
-
-					<TabsContent
-						value="browser"
-						class="mt-4"
-					>
-						<p class="text-muted-foreground mb-4">
-							For simple GET requests, you can use your browser's address bar.
-							Add your API token as a URL parameter:
-						</p>
-
-						<div
-							class="pre-container bg-muted rounded-md p-4 font-mono text-sm relative"
-						>
-							<pre class="whitespace-pre-wrap">{{ browserExample }}</pre>
-							<Button
-								class="absolute top-2 right-2 h-6 p-1 ml-auto"
-								variant="ghost"
-								title="copy raw data"
-								@click="copyItem('browser', browserExample)"
-							>
-								<RcIcon
-									name="copy-transition"
-									:is-active="activeCopyIcon['browser']"
-									:size="16"
-								/>
-							</Button>
-						</div>
-
-						<p class="text-muted-foreground mt-4">
-							For other request types (POST, PUT, DELETE) or to view detailed
-							headers, use browser developer tools or a dedicated API client.
-						</p>
 					</TabsContent>
 				</Tabs>
 			</div>

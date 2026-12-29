@@ -75,10 +75,10 @@ test('a standard user cannot send a test notification', function () {
     Notification::assertNothingSent();
 });
 
-test('a standard user can still load the email settings form', function () {
+test('a standard user cannot read the email settings', function () {
     $this->actingAs($this->standardUser)
         ->getJson('/api/settings/email/1')
-        ->assertSuccessful();
+        ->assertStatus(403);
 });
 
 test('an admin can update the smtp settings', function () {

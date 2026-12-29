@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use App\Models\RestApiToken;
 use App\Models\User;
+use App\Services\Device\StoredCredentialGuard;
 use App\Traits\RespondsWithHttpStatus;
 use Closure;
 use Exception;
@@ -46,6 +47,8 @@ class ApiV1TokenAuth
             if ($systemUser = User::orderBy('id')->first()) {
                 auth()->setUser($systemUser);
             }
+
+            $request->attributes->set(StoredCredentialGuard::API_TOKEN_ATTRIBUTE, true);
 
             return $next($request);
         } catch (Exception $e) {

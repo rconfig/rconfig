@@ -1,0 +1,1 @@
+import{Dn as e,Eo as t,Go as n,Qo as r,Zo as i,ro as a,to as o}from"./app-ngfpnpWO.js";var s={__name:`PlusIcon`,props:{size:{type:[Number,String],default:16},class:{type:String,default:``}},setup(s){n(!1);let c=s,l=o(()=>`size-4 text-muted-foreground ${c.class}`);return(n,o)=>(t(),a(i(e),{size:s.size,class:r(l.value)},null,8,[`size`,`class`]))}};export{s as default};

@@ -7,7 +7,7 @@ import { useToaster } from "@/composables/useToaster"; // Import the composable
 import { useDialogStore } from "@/stores/dialogActions";
 
 export function useDeviceViewPane(props, emit) {
-	const appDirPath = inject("appDirPath", null);
+	const artisanCommand = inject("artisanCommand", null);
 	const deviceData = ref(null);
 	const downloadStatus = ref(null);
 	const favoritesStore = useFavoritesStore();
@@ -179,7 +179,7 @@ export function useDeviceViewPane(props, emit) {
 
 	return {
 		// State
-		appDirPath,
+		artisanCommand,
 		deviceData,
 		downloadStatus,
 		favoriteItem,

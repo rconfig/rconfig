@@ -33,7 +33,8 @@
 #   RCONFIG_SYSTEM_CRONTAB       system crontab to check for a duplicate
 #                                scheduler line. Defaults to /etc/crontab, and
 #                                is not checked in test mode unless set.
-#   RCONFIG_PHP                  PHP binary used to run artisan. Defaults to php.
+#   RCONFIG_TEST_WEB_USER        web user to use in place of the one for the
+#                                OS. Ignored outside test mode.
 #   RCONFIG_OS_RELEASE           os-release file to detect the OS from.
 #                                Defaults to /etc/os-release.
 
@@ -41,7 +42,6 @@ set -euo pipefail
 
 APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 APP_DIR_LOGICAL="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -L)"
-PHP_BIN="${RCONFIG_PHP:-php}"
 
 # CORE uses its own name because rConfig PRO may install a cron file on the
 # same box.
@@ -85,10 +85,12 @@ done
 
 case "${OS_FAMILY}" in
     rhel)
+        WEB_USER=apache
         CRON_SERVICE=crond
         CRON_INSTALL="Install it with: dnf install cronie, then: systemctl enable --now crond"
         ;;
     debian)
+        WEB_USER=www-data
         CRON_SERVICE=cron
         CRON_INSTALL="Install it with: apt install cron, then: systemctl enable --now cron"
         ;;
@@ -154,16 +156,16 @@ fi
 
 # --- Detect and validate the web user ----------------------------------------
 
-# rconfig_web_user() is the single source of truth, so the shell side asks
-# artisan rather than keeping its own copy of the detection logic. The last
-# line is taken in case PHP prints a notice first.
-if ! WEB_USER_OUTPUT="$("${PHP_BIN}" "${APP_DIR}/artisan" rconfig:web-user)"; then
-    fail "could not detect the web user: '${PHP_BIN} ${APP_DIR}/artisan rconfig:web-user' failed. Run composer install first."
+# Worked out from the OS, never by running artisan: this script runs as root,
+# and root must not run PHP from a folder the web user can change. It gives the
+# same answer as rconfig_web_user() in app/Http/Helpers.php, and a test keeps
+# the two in step.
+if [ "${TEST_MODE}" -eq 1 ] && [ -n "${RCONFIG_TEST_WEB_USER:-}" ]; then
+    WEB_USER="${RCONFIG_TEST_WEB_USER}"
 fi
-WEB_USER="$(printf '%s\n' "${WEB_USER_OUTPUT}" | tail -n 1 | tr -d '[:space:]')"
 
 if [[ ! "${WEB_USER}" =~ ^[a-z_][a-z0-9_-]*$ ]]; then
-    fail "artisan rconfig:web-user returned '${WEB_USER}', which is not a valid user name."
+    fail "'${WEB_USER}' is not a valid user name."
 fi
 
 if ! PASSWD_ENTRY="$(getent passwd "${WEB_USER}")"; then

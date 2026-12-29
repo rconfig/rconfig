@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Services\Device\StoredCredentialGuard;
 use App\Services\Utilities\PathContainmentService;
 use App\Traits\RespondsWithHttpStatus;
 use Illuminate\Http\Request;
@@ -33,6 +34,8 @@ class TemplateGithubController extends Controller
 
     public function import_github_templates()
     {
+        app(StoredCredentialGuard::class)->ensureTemplateChangeAllowed();
+
         Artisan::call('rconfig:clone-templates');
         $result = Artisan::output();
         $arr = explode("\n", $result);

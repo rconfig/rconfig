@@ -20,7 +20,7 @@ class RconfigCheckWorkerUserCommand extends Command
      *
      * @var string
      */
-    protected $description = 'Check that Horizon, the scheduler and the Supervisor config run nothing as root';
+    protected $description = 'Check that Horizon, the scheduler and the Supervisor config run nothing as root, and that the web user cannot change the Apache config';
 
     /**
      * Prints one line per check and the state of the box. update.sh and

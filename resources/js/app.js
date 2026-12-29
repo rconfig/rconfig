@@ -57,6 +57,8 @@ app.provide("username", globalProperties.$userName);
 app.provide("timezone", globalProperties.$timezone);
 app.provide("userLocale", globalProperties.$userLocale);
 app.provide("appDirPath", globalProperties.$config?.appDirPath);
+// "cd <app> && sudo -u <web user> php artisan", for commands shown to the operator
+app.provide("artisanCommand", globalProperties.$config?.artisanCommand);
 app.provide("serverDisplayName", globalProperties.$serverDisplayName);
 app.provide("serverDisplayColor", globalProperties.$serverDisplayColor);
 app.provide("serverDisplaySize", globalProperties.$serverDisplaySize); // New

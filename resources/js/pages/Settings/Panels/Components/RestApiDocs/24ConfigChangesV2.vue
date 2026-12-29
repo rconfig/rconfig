@@ -124,7 +124,7 @@ const endpoints = {
 			class="mt-4 mb-6"
 			variant="dark"
 			title="Authentication"
-			message="A valid apitoken is required in the request header or query string."
+			message="A valid apitoken is required in the request header."
 		/>
 	</div>
 

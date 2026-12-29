@@ -15,7 +15,6 @@ use Illuminate\Mail\MailManager;
 use Illuminate\Queue\Events\JobFailed;
 use Illuminate\Queue\Events\JobProcessed;
 use Illuminate\Queue\Events\JobProcessing;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\RateLimiter;
@@ -135,11 +134,12 @@ class AppServiceProvider extends ServiceProvider
         Device::observe(DeviceObserver::class);
     }
 
+    /**
+     * Restrict the log viewer to Admin accounts, as for Horizon.
+     */
     protected function logViewerAuthCheck(): void
     {
-        LogViewer::auth(function ($request) {
-            return Auth::check();
-        });
+        LogViewer::auth(fn (Request $request): bool => $request->user()?->isAdmin() ?? false);
     }
 
     protected function configureQueueLogging(): void

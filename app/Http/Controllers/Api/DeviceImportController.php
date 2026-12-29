@@ -12,10 +12,12 @@ use App\Models\Template;
 use App\Models\Vendor;
 use App\Rules\DeviceIpIsValid;
 use App\Rules\DeviceNameIsPathSafe;
+use App\Services\Device\StoredCredentialGuard;
 use App\Traits\RespondsWithHttpStatus;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\ValidationException;
 use Maatwebsite\Excel\Facades\Excel;
 
 class DeviceImportController extends Controller
@@ -109,6 +111,16 @@ class DeviceImportController extends Controller
 
             if (! DeviceCredentials::where('id', $device['device_cred_id'])->exists() && $device['device_default_creds_on'] == 1) {
                 $device['import_note'] = 'Import Error ' . $device['device_name'] . ': Invalid Credentials ID';
+                activityLogIt(__CLASS__, __FUNCTION__, 'info', $device['import_note'], 'import');
+                $baddevices->push($device);
+
+                continue;
+            }
+
+            try {
+                app(StoredCredentialGuard::class)->ensureDeviceChangeAllowed($device->toArray());
+            } catch (ValidationException $e) {
+                $device['import_note'] = 'Import Error ' . $device['device_name'] . ': ' . $e->getMessage();
                 activityLogIt(__CLASS__, __FUNCTION__, 'info', $device['import_note'], 'import');
                 $baddevices->push($device);
 

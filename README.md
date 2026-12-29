@@ -318,28 +318,35 @@ DB_PASSWORD=your_secure_password
 rConfig may still work if `APP_URL` is left as a placeholder. However, password reset links and OAuth or SAML callbacks may be wrong.
 
 ```bash
-# 5. Install PHP dependencies
-export COMPOSER_ALLOW_SUPERUSER=1
-composer self-update --2
-yes | composer install --no-dev
+# 5. Set file ownership, then install PHP dependencies. Root owns the code, and
+#    composer runs as the web user.
+(cd / && sudo composer self-update --2)
+sudo ./setup_permissions.sh
+sudo ./setup_vendor.sh
 
 # 6. Setup Apache
-chmod +x setup_apache.sh
-./setup_apache.sh
+sudo bash ./setup_apache.sh
 
-# 7. Setup Supervisor (run as root). Writes a root owned Horizon config into
-#    /etc/supervisord.d (RHEL) or /etc/supervisor/conf.d (Ubuntu) that runs
-#    Horizon as the web user. update.sh re-runs it on every upgrade.
-chmod +x setup_supervisor.sh
+# 7. Setup Supervisor and the scheduler. Writes a root owned Horizon config into
+#    /etc/supervisord.d (RHEL) or /etc/supervisor/conf.d (Ubuntu), and
+#    /etc/cron.d/rconfig-core. Both run as the web user. update.sh re-runs them
+#    on every upgrade.
 sudo ./setup_supervisor.sh
+sudo ./setup_cron.sh
 
-# 8. Run the beautiful installation wizard, and answer yes to all prompts 🎨
-php artisan v8core:install
+# 8. Run the beautiful installation wizard as the web user 🎨
+# CentOS/RHEL:
+sudo -u apache php artisan v8core:install
+
+# Ubuntu:
+sudo -u www-data php artisan v8core:install
 ```
 
-> 🎉 When prompted about the scheduler cron file, type `yes` and press Enter. This writes `/etc/cron.d/rconfig-core`, which runs the scheduler as the web user (never root), and removes any old rConfig V8 Core `schedule:run` line from root's crontab and the web user's crontab. If the installer is not running as root it cannot write that file and prints the command instead: run `sudo ./setup_cron.sh` from the rConfig folder.
+> ⚠️ **Never run `php artisan` or `composer install` as root.** Run artisan as the web user: `sudo -u apache php artisan ...` on CentOS/RHEL, or `sudo -u www-data php artisan ...` on Ubuntu.
 
-> ✅ The installer ends by running `php artisan rconfig:check-worker-user`, which checks that Horizon, the scheduler and the Supervisor config run nothing as root. It prints one OK, WARN or FAIL line per check. On any FAIL the installer exits non-zero: fix what it lists, then run `sudo ./update.sh --no-pull`. You can run the check yourself at any time, with `sudo` to include root's crontab, or with `--json` for scripts.
+> 🎉 `setup_cron.sh` runs the scheduler as the web user (never root), and removes any old rConfig V8 Core `schedule:run` line from root's crontab and the web user's crontab.
+
+> ✅ The installer ends by running `rconfig:check-worker-user`, which checks that Horizon, the scheduler and the Supervisor config run nothing as root, and that root owns the application files. It prints one OK, WARN, SKIP or FAIL line per check. On any FAIL the installer exits non-zero: fix what it lists, then run `sudo ./update.sh --no-pull`. You can run the check yourself at any time as the web user, or with `--json` for scripts.
 
 ---
 
@@ -366,17 +373,13 @@ sudo systemctl restart httpd
 # Ubuntu:
 sudo systemctl restart apache2
 
-# Clear caches, then set ownership. Clear first: run as root, clear-all
-# rebuilds the caches as root-owned files, and the chown hands them back.
-# CentOS/RHEL:
+# Clear caches, as the web user
 cd /var/www/html/rconfig
-php artisan rconfig:clear-all
-chown -R apache:apache storage bootstrap/cache
+# CentOS/RHEL:
+sudo -u apache php artisan rconfig:clear-all
 
 # Ubuntu:
-cd /var/www/html/rconfig
-php artisan rconfig:clear-all
-chown -R www-data:www-data storage bootstrap/cache
+sudo -u www-data php artisan rconfig:clear-all
 ```
 
 ---
@@ -384,6 +387,8 @@ chown -R www-data:www-data storage bootstrap/cache
 ### 🔐 SSL / TLS Setup
 
 rConfig should be served over HTTPS in any non-trivial environment. Browser session cookies, SAML/OAuth callbacks, and the SPA's same-origin auth all behave best on a properly certified domain.
+
+For a self-signed certificate, run `sudo ./setup_ssl.sh` from the rConfig folder.
 
 For step-by-step instructions covering self-signed certificates, Let's Encrypt, and reverse-proxy termination, see the official guide:
 
@@ -424,6 +429,7 @@ sudo ./update.sh
 
 This one command does the whole upgrade in a safe order: maintenance mode, stop Horizon, `git pull`, `composer install --no-dev`, migrate, Supervisor and cron files, caches, file ownership, then start Horizon, restart Apache and bring the app back up. Horizon and the scheduler run as the web user, never root.
 
+- Root owns the application files, so run git in the app folder with `sudo`. The web user owns only `storage`, `bootstrap/cache` and `.env`. To repair file ownership by hand, run `sudo ./setup_permissions.sh`.
 - The full run is logged to `/var/log/rconfig-core-update-<date>.log`.
 - If you check out a release tag yourself, run `sudo ./update.sh --no-pull` so it does not pull.
 - It needs PHP 8.4.28 or later. On an older PHP it stops before maintenance mode and the pull, with nothing changed: upgrade PHP, then run it again.
@@ -431,7 +437,7 @@ This one command does the whole upgrade in a safe order: maintenance mode, stop 
 - If a step fails, it says which one and stops. Before any code has changed it puts everything back. After that it leaves the app in maintenance mode: fix the problem, then run `sudo ./update.sh --no-pull`. It is safe to run more than once.
 - The last step runs `php artisan rconfig:check-worker-user`. If it fails, the upgrade itself has finished and rConfig is up and running, but something still runs as root or a Supervisor or cron file was changed by hand. The script lists the failed checks: fix them, then run `sudo ./update.sh --no-pull`.
 
-> 💡 **Git conflicts?** Run `git stash`, then `sudo ./update.sh` again.
+> 💡 **Git conflicts?** Run `sudo git stash`, then `sudo ./update.sh` again.
 
 ### First upgrade from 8.2.18 or earlier to 8.2.19 or later
 

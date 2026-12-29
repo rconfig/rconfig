@@ -33,7 +33,7 @@ const {
   leftNavSelected,
   mainNavSelected,
   panelElement2,
-  appDirPath,
+  artisanCommand,
 
   // Methods
   addToFavorites,
@@ -140,7 +140,7 @@ function close() {
 								class="h-8 w-4 ml-2"
 								variant="outline"
 								:title="'Copy debug command'"
-								@click="copyDebug('cd ' + appDirPath + ' && php artisan rconfig:download-device ' + props.editId + ' -d')"
+								@click="copyDebug(artisanCommand + ' rconfig:download-device ' + props.editId + ' -d')"
 							>
 								<Terminal
 									size="16"

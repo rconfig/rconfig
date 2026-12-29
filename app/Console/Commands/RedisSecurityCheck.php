@@ -66,7 +66,7 @@ class RedisSecurityCheck extends Command
         } elseif ($status['secure']) {
             $this->components->info('Redis requires authentication.');
         } else {
-            $this->components->error('Redis has no password set. Run: php artisan rconfig:redis-secure');
+            $this->components->error('Redis has no password set. Run: ' . rconfig_artisan_as_web_user('rconfig:redis-secure'));
         }
 
         $this->components->twoColumnDetail('Password required', $this->flag($status['password_required']));

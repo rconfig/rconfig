@@ -4,10 +4,14 @@ import axios from "axios";
 import cronstrue from "cronstrue";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { useIsAdmin } from "@/composables/useIsAdmin";
 import RcBadge from "@/pages/Shared/Badges/RcBadge.vue";
 import { CalendarX } from "lucide-vue-next";
 
 const formatters = inject("formatters");
+/** Admin only. The server enforces this; here we avoid requests that would return 403. */
+const isAdmin = useIsAdmin();
 
 // State
 const tasks = ref([]);
@@ -112,12 +116,26 @@ const formatNextRun = (dateString) => {
 
 // Load data on component mount
 onMounted(() => {
-	fetchScheduledTasks();
+	if (isAdmin.value) {
+		fetchScheduledTasks();
+	}
 });
 </script>
 
 <template>
-	<Card class="w-full">
+	<Alert
+		v-if="!isAdmin"
+		data-testid="scheduled-tasks-admin-only"
+	>
+		<AlertTitle>Admin account required</AlertTitle>
+		<AlertDescription>
+			Only Admin accounts can see the scheduled tasks.
+		</AlertDescription>
+	</Alert>
+	<Card
+		v-else
+		class="w-full"
+	>
 		<CardHeader class="flex flex-row items-center justify-between space-y-0 pb-4">
 			<CardTitle class="text-lg font-semibold">
 				Scheduled Tasks ({{ tasks.length }})

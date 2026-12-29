@@ -57,10 +57,6 @@ function getMethodVariant(method) {
   return methodMap[method.toLowerCase()] || "default";
 }
 
-function formatUrlWithToken(endpoint) {
-  return `${endpoint.url}${endpoint.hasQueryString ? "&" : "?"}apitoken=YOUR_API_TOKEN`;
-}
-
 function formatCurlExample(endpoint) {
   if (
     endpoint.method.toLowerCase() === "get" ||
@@ -137,14 +133,12 @@ function formatCurlExample(endpoint) {
 					<div
 						class="pre-container bg-muted rounded-md p-3 font-mono text-sm relative"
 					>
-						<pre class="whitespace-pre-wrap">{{
-              formatUrlWithToken(endpoint)
-            }}</pre>
+						<pre class="whitespace-pre-wrap">{{ endpoint.url }}</pre>
 						<Button
 							class="absolute top-2 right-2 h-6 p-1 ml-auto"
 							variant="ghost"
 							title="copy raw data"
-							@click="copyItem(`url-${key}`, formatUrlWithToken(endpoint))"
+							@click="copyItem(`url-${key}`, endpoint.url)"
 						>
 							<RcIcon
 								name="copy-transition"
@@ -330,7 +324,7 @@ function formatCurlExample(endpoint) {
 					v-if="key === '0'"
 					variant="dark"
 					title="Authorization Required"
-					message="All API requests require authentication. Include your API token in the apitoken header or as a URL parameter."
+					message="All API requests require authentication. Include your API token in the apitoken header."
 					class="mt-6"
 				/>
 			</div>

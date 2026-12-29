@@ -5,6 +5,38 @@ All notable changes to rConfig v8 Core are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [8.3.11] - 2026-12-29
+
+Bare-metal installs must upgrade with `sudo ./update.sh`, which makes root the owner of the application files. Afterwards, git in the app folder needs `sudo`. If you edited `horizon_supervisor.ini`, restore it first with `git checkout -- horizon_supervisor.ini`. Docker installs only need the new image.
+
+### Security
+- SSO account approval is now checked the same way everywhere a user can be signed in.
+- The Apache site configuration is now a root-owned file in Apache's own folder, and `update.sh` converts existing installs.
+- `rconfig:check-worker-user` now also checks the ownership of the Apache site configuration.
+- The system log viewer is now limited to Admin accounts.
+- Exporting the users table is now limited to Admin accounts, and user data no longer includes SSO tokens.
+- Security Center, its alerts and the export of its results are now limited to Admin accounts.
+- Data Purge settings and run history are now limited to Admin accounts.
+- System settings, scheduled task details and compare options, and exports of the settings and purge tables, are now limited to Admin accounts.
+- Changing or resetting a password now ends that account's other sessions everywhere.
+- Signing in again with Microsoft SSO no longer ends the user's other sessions.
+- With credential masking on, standard users must re-enter a device's login to change its connection settings, and only Admins can assign credential sets or edit templates.
+- `update.sh`, `setup_supervisor.sh` and `setup_cron.sh` no longer run PHP application code or Composer as root.
+- Root now owns the application files, and the web user owns only `storage`, `bootstrap/cache` and `.env`.
+- `rconfig:check-worker-user` now also checks the ownership of the application files.
+- `rconfig:ssl-self-signed` is replaced by `sudo ./setup_ssl.sh`, which takes the same options.
+- New installs use `setup_vendor.sh` for Composer, and `v8core:install` must run as the web user.
+- `rconfig:setup-cron` no longer writes the cron file; run `sudo ./setup_cron.sh`.
+- Commands shown in the web interface now run as the web user, and the Update page uses `update.sh`.
+- The SAML sign-in packages are updated to versions that fix known signature check flaws.
+- `setup_supervisor.sh` and `update.sh` now refuse a hand-edited `horizon_supervisor.ini`, and `rconfig:check-worker-user` flags unexpected Supervisor sections.
+
+### Changed
+- In Docker, Apache logs now go to the container output instead of `storage/logs`.
+- The in-app REST API guide now shows the `apitoken` header only.
+- The System Log Viewer and Queue Manager links now show only for Admin accounts.
+- Dependencies updated.
+
 ## [8.3.10] - 2026-12-22
 
 ### Security

@@ -2,6 +2,7 @@
 
 use App\Http\Middleware\EncryptCookies;
 use App\Http\Middleware\PreventRequestForgery;
+use Laravel\Sanctum\Http\Middleware\AuthenticateSession;
 
 return [
 
@@ -58,9 +59,13 @@ return [
     | customize some of the middleware Sanctum uses while processing the
     | request. You may change the middleware listed below as required.
     |
+    | authenticate_session ends a session on the API once the password of its
+    | account has changed, as the web middleware group already does for pages.
+    |
     */
 
     'middleware' => [
+        'authenticate_session' => AuthenticateSession::class,
         'verify_csrf_token' => PreventRequestForgery::class,
         'encrypt_cookies' => EncryptCookies::class,
     ],

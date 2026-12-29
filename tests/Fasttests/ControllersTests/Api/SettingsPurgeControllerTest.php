@@ -7,7 +7,7 @@ use Illuminate\Support\Facades\Cache;
 beforeEach(function () {
     $this->beginTransaction();
     Cache::flush();
-    $this->user = User::factory()->create();
+    $this->user = User::factory()->create(['role' => 'Admin']);
     $this->actingAs($this->user);
 });
 
@@ -23,6 +23,19 @@ test('guests cannot read or change purge settings', function () {
     $this->patchJson("/api/settings/purge/{$id}", ['retention_days' => 1, 'options' => ['enabled' => true]])->assertUnauthorized();
 
     expect(SettingsPurge::find($id)->isEnabled())->toBeFalse();
+});
+
+test('users without the Admin role cannot read or change purge settings', function () {
+    $this->actingAs(User::factory()->create(['role' => 'User']));
+    $setting = SettingsPurge::where('target', 'activity_log')->first();
+
+    $this->getJson('/api/settings/purge')->assertForbidden();
+    $this->getJson("/api/settings/purge/{$setting->id}")->assertForbidden();
+    $this->patchJson("/api/settings/purge/{$setting->id}", ['retention_days' => 1, 'options' => ['enabled' => true]])->assertForbidden();
+
+    expect($setting->fresh())
+        ->retention_days->toBe(90)
+        ->isEnabled()->toBeFalse();
 });
 
 test('lists the seeded purge settings with table stats', function () {

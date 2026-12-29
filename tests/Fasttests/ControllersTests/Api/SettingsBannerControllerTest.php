@@ -6,7 +6,7 @@ use Illuminate\Foundation\Testing\WithFaker;
 uses(WithFaker::class);
 
 beforeEach(function () {
-    $this->user = User::factory()->create();
+    $this->user = User::factory()->create(['role' => 'Admin']);
     $this->actingAs($this->user);
 });
 

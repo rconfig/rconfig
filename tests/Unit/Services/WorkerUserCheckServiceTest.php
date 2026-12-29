@@ -91,13 +91,123 @@ describe('report', function () {
             ->and($report['fix'])->toBeNull()
             ->and($report['web_user'])->toBe('apache')
             ->and($report['checked_as_root'])->toBeFalse()
-            ->and(array_column($report['checks'], 'key'))->toBe(['horizon', 'scheduler_cron_file', 'root_crontab', 'supervisor_config'])
+            ->and(array_column($report['checks'], 'key'))->toBe(['horizon', 'scheduler_cron_file', 'root_crontab', 'supervisor_config', 'apache_config', 'code_ownership'])
             ->and(reportCheck($report, 'horizon')['message'])->toBe('Horizon runs as apache (PID 4321).')
             ->and(reportCheck($report, 'scheduler_cron_file')['status'])->toBe(WorkerCheckStatus::Ok)
             ->and(reportCheck($report, 'root_crontab')['status'])->toBe(WorkerCheckStatus::Skipped)
             ->and(reportCheck($report, 'root_crontab')['message'])->toContain('Not running as root')
             ->and(reportCheck($report, 'supervisor_config')['status'])->toBe(WorkerCheckStatus::Ok)
             ->and($this->host->crontabReads)->toBe([]);
+    });
+
+    // --- Application files ---
+
+    test('an application file the web user can change fails', function (string $path, array $stat) {
+        $this->host->putFile("{$this->appDir}/{$path}", '', $stat);
+
+        $report = workerReport();
+
+        expect(reportCheck($report, 'code_ownership')['status'])->toBe(WorkerCheckStatus::Fail)
+            ->and(reportCheck($report, 'code_ownership')['message'])->toContain("{$this->appDir}/{$path}")
+            ->and($report['state'])->toBe('misconfigured')
+            ->and($report['fix'])->toBe("Run sudo ./update.sh from {$this->appDir}");
+    })->with([
+        'owned by the web user' => ['artisan', ['uid' => 48]],
+        'owned by the web user but read only' => ['update.sh', ['uid' => 48, 'mode' => 0444]],
+        'writable by the web group' => ['setup_cron.sh', ['gid' => 48, 'mode' => 0664]],
+        'writable by everyone' => ['composer.json', ['mode' => 0646]],
+        'the git folder' => ['.git', ['uid' => 48, 'mode' => 0755, 'type' => 'dir']],
+    ]);
+
+    test('the app folder itself and files deep inside it are checked', function () {
+        $this->host->pathStats[$this->appDir]['uid'] = 48;
+        $this->host->putFile("{$this->appDir}/vendor", '', ['mode' => 0755, 'type' => 'dir']);
+        $this->host->putFile("{$this->appDir}/vendor/autoload.php", '', ['uid' => 48]);
+
+        expect(reportCheck(workerReport(), 'code_ownership')['details']['paths'])
+            ->toBe([$this->appDir, "{$this->appDir}/vendor/autoload.php"]);
+    });
+
+    test('storage, bootstrap/cache and .env may belong to the web user', function () {
+        $this->host->putFile("{$this->appDir}/bootstrap", '', ['mode' => 0755, 'type' => 'dir']);
+        foreach (['storage', 'bootstrap/cache'] as $dir) {
+            $this->host->putFile("{$this->appDir}/{$dir}", '', ['uid' => 48, 'mode' => 0775, 'type' => 'dir']);
+            $this->host->putFile("{$this->appDir}/{$dir}/file.php", '', ['uid' => 48]);
+        }
+        $this->host->putFile("{$this->appDir}/.env", '', ['uid' => 48]);
+        $this->host->putFile("{$this->appDir}/artisan", '', ['gid' => 48]);
+
+        expect(reportCheck(workerReport(), 'code_ownership')['status'])->toBe(WorkerCheckStatus::Ok);
+    });
+
+    test('at most five files are named', function () {
+        foreach (range(1, 9) as $number) {
+            $this->host->putFile("{$this->appDir}/file{$number}.php", '', ['uid' => 48]);
+        }
+
+        $check = reportCheck(workerReport(), 'code_ownership');
+
+        expect($check['details']['paths'])->toHaveCount(5)
+            ->and($check['message'])->toContain('There may be more.');
+    });
+
+    test('a folder above the app folder that the web user can change is only a warning', function () {
+        $parent = dirname($this->appDir);
+        $this->host->pathStats[$parent] = ['uid' => 48, 'gid' => 48, 'mode' => 0755, 'type' => 'dir'];
+
+        $report = workerReport();
+
+        expect(reportCheck($report, 'code_ownership')['status'])->toBe(WorkerCheckStatus::Warn)
+            ->and(reportCheck($report, 'code_ownership')['message'])->toContain("apache can change {$parent},")
+            ->and($report['state'])->toBe('all_good');
+    });
+
+    // --- Apache config ---
+
+    test('Apache config that comes from the app folder fails, however the link gets there', function (string $link, ?string $target, ?string $resolved) {
+        $this->host->pathStats[$link] = ['uid' => 0, 'gid' => 0, 'mode' => 0777, 'type' => 'link'];
+        $this->host->fileContents[$link] = '';
+        $target = str_replace('APP', $this->appDir, (string) $target);
+        $this->host->linkTargets[$link] = $target;
+        if ($resolved !== null) {
+            $this->host->resolvedPaths[$link] = str_replace('APP', $this->appDir, $resolved);
+        }
+
+        $report = workerReport();
+
+        expect(reportCheck($report, 'apache_config')['status'])->toBe(WorkerCheckStatus::Fail)
+            ->and(reportCheck($report, 'apache_config')['message'])->toContain("{$link} links to {$this->appDir}/rconfig-vhost")
+            ->and($report['state'])->toBe('misconfigured')
+            ->and($report['fix'])->toBe("Run sudo ./update.sh from {$this->appDir}");
+    })->with([
+        'direct link' => ['/etc/httpd/conf.d/rconfig-vhost.conf', 'APP/rconfig-vhost.local.conf', 'APP/rconfig-vhost.local.conf'],
+        'another name' => ['/etc/httpd/conf.d/custom.conf', 'APP/rconfig-vhost.conf', 'APP/rconfig-vhost.conf'],
+        'through a second link' => ['/etc/httpd/conf.d/rconfig-vhost.conf', '/etc/httpd/vhosts/rconfig.conf', 'APP/rconfig-vhost.conf'],
+        'dangling' => ['/etc/httpd/conf.d/rconfig-vhost.conf', 'APP/rconfig-vhost.local.conf', null],
+        'the app file is itself a link' => ['/etc/httpd/conf.d/rconfig-vhost.conf', 'APP/rconfig-vhost.local.conf', '/etc/shadow'],
+    ]);
+
+    test('a site config the web user can write fails', function (array $stat) {
+        $this->host->pathStats['/etc/httpd/conf.d/rconfig-vhost.conf'] = array_merge(['uid' => 0, 'gid' => 0, 'mode' => 0644, 'type' => 'file'], $stat);
+
+        expect(reportCheck(workerReport(), 'apache_config')['status'])->toBe(WorkerCheckStatus::Fail);
+    })->with([[['uid' => 48]], [['mode' => 0664]], [['mode' => 0646]]]);
+
+    test('links to other apps and to sites-available are fine on Ubuntu', function () {
+        $this->host = $this->fakeHostFilesystem(osRelease: "NAME=\"Ubuntu\"\nID=ubuntu\n");
+        foreach (['rconfig8' => $this->appDir . '8/rconfig-vhost.conf', 'rconfig-vhost' => '/etc/apache2/sites-available/rconfig-vhost.conf'] as $name => $target) {
+            $link = "/etc/apache2/sites-enabled/{$name}.conf";
+            $this->host->putFile($link, '', ['type' => 'link', 'mode' => 0777]);
+            $this->host->resolvedPaths[$link] = $target;
+        }
+
+        expect(reportCheck(workerReport(), 'apache_config')['status'])->toBe(WorkerCheckStatus::Ok);
+    });
+
+    test('a box with no Apache config is skipped', function () {
+        unset($this->host->pathStats['/etc/httpd/conf.d/rconfig-vhost.conf'], $this->host->fileContents['/etc/httpd/conf.d/rconfig-vhost.conf']);
+
+        expect(reportCheck(workerReport(), 'apache_config')['status'])->toBe(WorkerCheckStatus::Skipped);
     });
 
     // --- Horizon ---
@@ -349,6 +459,34 @@ describe('report', function () {
 
         expect(reportCheck(workerReport(), 'supervisor_config')['message'])->toContain('has no user= line, so Supervisor runs Horizon as root');
     });
+
+    test('the rendered stub with an unsafe change fails', function (Closure $edit, string $message, string $state) {
+        $rendered = str_replace(
+            ['RCONFIG_APP_DIR', 'RCONFIG_WEB_USER'],
+            [$this->appDir, 'apache'],
+            file_get_contents(base_path('horizon_supervisor.ini'))
+        );
+        $edited = $edit($rendered);
+        $this->host->putFile('/etc/supervisord.d/rconfig-core-horizon.ini', $edited);
+
+        $report = workerReport();
+        $check = reportCheck($report, 'supervisor_config');
+
+        expect($edited)->not->toBe($rendered)
+            ->and($check['status'])->toBe(WorkerCheckStatus::Fail)
+            ->and($check['message'])->toContain($message)
+            ->and($report['state'])->toBe($state);
+    })->with([
+        'extra program with no user' => [fn (string $config): string => $config . "\n[program:extra]\ncommand=/bin/true\n", '[program:extra] has no user= line, so Supervisor runs it as root', 'mixed'],
+        'extra program with user=0' => [fn (string $config): string => $config . "\n[program:extra]\ncommand=/bin/true\nuser=0\n", '[program:extra] sets user=0, not apache', 'mixed'],
+        'extra program as the web user' => [fn (string $config): string => $config . "\n[program:extra]\ncommand=/bin/true\nuser=apache\n", 'unexpected section [program:extra]', 'misconfigured'],
+        'event listener' => [fn (string $config): string => $config . "\n[eventlistener:extra]\ncommand=/bin/true\nevents=TICK_60\n", 'unexpected section [eventlistener:extra]', 'mixed'],
+        'include' => [fn (string $config): string => $config . "\n[include]\nfiles=/tmp/*.ini\n", 'unexpected section [include]', 'misconfigured'],
+        'section hidden behind a carriage return' => [fn (string $config): string => $config . "; note\r[program:extra]\rcommand=/bin/true\n", 'unexpected section [program:extra]', 'mixed'],
+        'user line that only continues the line above' => [fn (string $config): string => str_replace("\nuser=apache", "\n  user=apache", $config), 'has no user= line, so Supervisor runs Horizon as root', 'mixed'],
+        'changed stdout_logfile' => [fn (string $config): string => str_replace('stdout_logfile=/dev/null', 'stdout_logfile=/tmp/extra.log', $config), 'sets stdout_logfile=/tmp/extra.log', 'misconfigured'],
+        'no Horizon program' => [fn (string $config): string => str_replace('[program:rconfig-core-horizon]', '[program:other]', $config), 'has no [program:rconfig-core-horizon] section', 'misconfigured'],
+    ]);
 
     test('an old Supervisor file that runs this install fails', function (string $kind) {
         $legacy = '/etc/supervisord.d/horizon_supervisor.ini';

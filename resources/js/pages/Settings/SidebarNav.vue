@@ -1,6 +1,7 @@
 <script setup>
 import { ref, watch, computed } from "vue";
 import { useRouter } from "vue-router";
+import { useIsAdmin } from "@/composables/useIsAdmin";
 import { normalizeSettingsPath } from "@/pages/Settings/settingsNavUtils";
 import {
   Collapsible,
@@ -32,6 +33,7 @@ const props = defineProps({
   settingsActivePane: String,
 });
 const router = useRouter();
+const isAdmin = useIsAdmin();
 
 // Use localStorage to persist the state of the collapsibles
 const systemManagementIsOpen = ref(
@@ -80,11 +82,15 @@ const sections = computed(() => [
     heading: "System Management",
     openState: systemManagementIsOpen,
     items: [
-      {
-        title: "System",
-        href: "/settings/system",
-        icon: Settings,
-      },
+      ...(isAdmin.value
+        ? [
+            {
+              title: "System",
+              href: "/settings/system",
+              icon: Settings,
+            },
+          ]
+        : []),
       {
         title: "Update",
         href: "/settings/update",
@@ -101,11 +107,15 @@ const sections = computed(() => [
     heading: "Security & Access",
     openState: securityAccessIsOpen,
     items: [
-      {
-        title: "Security Center",
-        href: "/settings/security",
-        icon: ShieldCheck,
-      },
+      ...(isAdmin.value
+        ? [
+            {
+              title: "Security Center",
+              href: "/settings/security",
+              icon: ShieldCheck,
+            },
+          ]
+        : []),
       {
         title: "Device Credentials",
         href: "/settings/credentials",
@@ -132,11 +142,15 @@ const sections = computed(() => [
         href: "/settings/import-export",
         icon: ArrowDownUp,
       },
-      {
-        title: "Data Purge",
-        href: "/settings/data-purge",
-        icon: Trash2,
-      },
+      ...(isAdmin.value
+        ? [
+            {
+              title: "Data Purge",
+              href: "/settings/data-purge",
+              icon: Trash2,
+            },
+          ]
+        : []),
     ],
   },
   {
@@ -153,11 +167,15 @@ const sections = computed(() => [
         href: "/settings/logs",
         icon: FileText,
       },
-      {
-        title: "Scheduled Tasks",
-        href: "/settings/scheduled-tasks",
-        icon: FileCode2,
-      },
+      ...(isAdmin.value
+        ? [
+            {
+              title: "Scheduled Tasks",
+              href: "/settings/scheduled-tasks",
+              icon: FileCode2,
+            },
+          ]
+        : []),
     ],
   },
   {

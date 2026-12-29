@@ -23,7 +23,6 @@ import { useCopy } from "@/composables/useCopy";
 const activeTab = ref("token-auth");
 const hasCopied = ref({
   header: false,
-  url: false,
   curl: false,
   js: false,
 });
@@ -31,8 +30,6 @@ const hasCopied = ref({
 // Sample code snippets for copying
 const curlExample = `curl -i -H "Accept: application/json" -H "Content-Type: application/json" -H "apitoken: YOUR_API_TOKEN" https://your-rconfig-server.com/api/v1/configs/1`;
 const headerExample = "apitoken: YOUR_API_TOKEN";
-const urlExample =
-  "https://your-rconfig-server.com/api/v1/configs/1?apitoken=YOUR_API_TOKEN";
 const jsExample = `fetch('https://your-rconfig-server.com/api/v1/configs/1', {
   method: 'GET',
   headers: {
@@ -149,38 +146,14 @@ const { copyItem, activeCopyIcon } = useCopy();
 						Using API Token Authentication
 					</h4>
 					<p class="text-muted-foreground">
-						You can authenticate your requests in two ways: by passing the token
-						in the URL or in the HTTP header.
+						Send your API token in the apitoken HTTP header of every request. Do
+						not put it in the URL.
 					</p>
 
 					<div class="space-y-6">
 						<div>
 							<h5 class="text-sm font-medium mb-2">
-								Option 1: Pass token in URL
-							</h5>
-
-							<div
-								class="pre-container bg-muted rounded-md p-4 font-mono text-sm relative"
-							>
-								<pre class="whitespace-pre-wrap">{{ urlExample }}</pre>
-								<Button
-									class="absolute top-2 right-2 h-6 p-1 ml-auto"
-									variant="ghost"
-									title="copy raw data"
-									@click="copyItem('urlExample', urlExample)"
-								>
-									<RcIcon
-										name="copy-transition"
-										:is-active="activeCopyIcon['urlExample']"
-										:size="16"
-									/>
-								</Button>
-							</div>
-						</div>
-
-						<div>
-							<h5 class="text-sm font-medium mb-2">
-								Option 2: Pass token in header
+								Pass token in header
 							</h5>
 							<div
 								class="pre-container bg-muted rounded-md p-4 font-mono text-sm relative"
@@ -286,8 +259,7 @@ const { copyItem, activeCopyIcon } = useCopy();
 								Missing API Token
 							</h5>
 							<p class="text-muted-foreground text-sm mt-1">
-								Ensure you're including the API token either in the URL as a
-								query parameter or in the header.
+								Ensure you're including the API token in the apitoken header.
 							</p>
 						</div>
 

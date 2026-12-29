@@ -28,6 +28,16 @@ class V8CoreInstallCommand extends Command
      */
     public function handle()
     {
+        $host = app(HostFilesystem::class);
+
+        // Root must never run artisan on a server. Docker runs it as root by design.
+        if ($host->isRoot() && ! $host->isDocker()) {
+            $this->components->error('Do not run the installer as root. Nothing was changed. Run it as the web user:');
+            $this->line('   <fg=cyan>' . rconfig_artisan_as_web_user('v8core:install') . '</>');
+
+            return Command::FAILURE;
+        }
+
         // Blue themed ASCII Art Logo - Clean without V8 CORE text
         $this->newLine();
         $this->line('╔══════════════════════════════════════════════════════════════════════════════════╗');
@@ -93,12 +103,8 @@ class V8CoreInstallCommand extends Command
 
         // The scheduler runs from /etc/cron.d as the web user, never from
         // root's crontab. Docker runs it from the container's Supervisor.
-        $cronInstalled = true;
-
-        if (app(HostFilesystem::class)->isDocker()) {
-            $this->components->info('Running in Docker: the container runs the scheduler itself, no cron file is needed.');
-        } elseif ($this->components->confirm('Install the scheduler cron file (/etc/cron.d/rconfig-core)?', true)) {
-            $cronInstalled = $this->setupCron();
+        if ($host->isDocker() || ! $host->fileExists('/etc/cron.d/rconfig-core')) {
+            Artisan::call('rconfig:setup-cron', [], $this->output);
         }
 
         $this->newLine();
@@ -116,9 +122,9 @@ class V8CoreInstallCommand extends Command
         $this->displayNextSteps();
 
         // Last, so a failure is the final thing the operator sees.
-        $workerUserOk = app(HostFilesystem::class)->isDocker() || $this->checkWorkerUser();
+        $workerUserOk = $host->isDocker() || $this->checkWorkerUser();
 
-        return $cronInstalled && $workerUserOk ? Command::SUCCESS : Command::FAILURE;
+        return $workerUserOk ? Command::SUCCESS : Command::FAILURE;
     }
 
     /**
@@ -139,7 +145,7 @@ class V8CoreInstallCommand extends Command
 
         $this->components->error('rConfig is installed, but the worker user check failed (see the FAIL lines above).');
         $this->line('   Fix: run <fg=cyan>sudo ./update.sh --no-pull</> from ' . base_path());
-        $this->line('   Then check again with: <fg=cyan>php artisan rconfig:check-worker-user</>');
+        $this->line('   Then check again with: <fg=cyan>' . rconfig_artisan_as_web_user('rconfig:check-worker-user') . '</>');
         $this->newLine();
 
         return false;
@@ -159,25 +165,12 @@ class V8CoreInstallCommand extends Command
             if ($exitCode !== Command::SUCCESS) {
                 $this->components->warn(
                     'Could not secure Redis automatically (is Redis running?). '
-                    . 'Run: php artisan rconfig:redis-secure once Redis is available.'
+                    . 'Once Redis is available, run: ' . rconfig_artisan_as_web_user('rconfig:redis-secure')
                 );
             }
 
             return true;
         });
-    }
-
-    /**
-     * Installs the scheduler cron file through rconfig:setup-cron, which runs
-     * setup_cron.sh as root or prints the sudo command otherwise.
-     */
-    protected function setupCron(): bool
-    {
-        $exitCode = Artisan::call('rconfig:setup-cron', [], $this->output);
-
-        $this->newLine();
-
-        return $exitCode === Command::SUCCESS;
     }
 
     protected function openGitHub()
@@ -211,7 +204,7 @@ class V8CoreInstallCommand extends Command
         // A fresh install serves plain HTTP; Docker leaves TLS to the reverse proxy.
         if (! SelfSignedSslService::appUsesHttps() && ! app(HostFilesystem::class)->isDocker()) {
             $this->components->warn('🔒 rConfig is served over HTTP. Enable HTTPS with a self-signed certificate:');
-            $this->line('   <fg=cyan>' . SelfSignedSslService::COMMAND . '</>');
+            $this->line('   <fg=cyan>' . SelfSignedSslService::COMMAND . '</> from ' . base_path());
             $this->line('   Or install your own certificate: ' . SelfSignedSslService::DOCS_URL);
         }
 

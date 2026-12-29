@@ -13,6 +13,7 @@ import { ArrowUpCircle, CheckCircle2, AlertTriangle, RefreshCw, Github, BookOpen
 const { currentVersion, latestVersion, updateAvailable, latestUrl, reachable, checked, lastCheckedAt, consecutiveFailures, lastError, loading, hasFetched, fetchVersionStatus } = useVersionCheck();
 const { toastSuccess, toastError } = useToaster();
 const formatters = inject("formatters");
+const appDirPath = inject("appDirPath", "/var/www/html/rconfig");
 
 const lastCheckedLabel = computed(() => {
 	if (!lastCheckedAt.value) {
@@ -21,35 +22,16 @@ const lastCheckedLabel = computed(() => {
 	return formatters.formatTime(lastCheckedAt.value);
 });
 
-// Standard (bare metal / git) update procedure, derived from the V8 Core docs update process page.
+// update.sh is the only supported way to upgrade a server install. It runs git, composer,
+// the migrations and the restarts in a safe order, and never runs artisan as root.
 const standardSteps = [
 	{
 		title: "Move to the application directory",
-		commands: ["cd /var/www/html/rconfig"],
+		commands: [`cd ${appDirPath}`],
 	},
 	{
-		title: "Pull the latest release from GitHub",
-		commands: ["git pull"],
-	},
-	{
-		title: "Update Composer dependencies",
-		commands: ["composer install --no-dev"],
-	},
-	{
-		title: "Run database migrations",
-		commands: ["php artisan migrate"],
-	},
-	{
-		title: "Sync scheduled tasks",
-		commands: ["php artisan rconfig:sync-tasks"],
-	},
-	{
-		title: "Clear all caches",
-		commands: ["php artisan rconfig:clear-all"],
-	},
-	{
-		title: "Restart the web server and queue workers",
-		commands: ["systemctl restart httpd        # CentOS / Rocky / RHEL / Alma", "sudo systemctl restart apache2  # Ubuntu", "systemctl restart supervisord"],
+		title: "Run the update script",
+		commands: ["sudo ./update.sh"],
 	},
 ];
 

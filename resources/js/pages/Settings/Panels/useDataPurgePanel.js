@@ -2,6 +2,7 @@
 import { ref, reactive, computed, onMounted, watch, onBeforeUnmount, inject } from "vue";
 import axios from "axios";
 // Internal composables
+import { useIsAdmin } from "@/composables/useIsAdmin";
 import { useToaster } from "@/composables/useToaster";
 
 export const CONFIGS_TARGET = "configs";
@@ -18,6 +19,8 @@ export function useDataPurgePanel() {
 	// --- Stores & injected deps ---
 	const formatters = inject("formatters");
 	const { toastSuccess, toastError } = useToaster();
+	// Admin only. The server enforces this; here we avoid requests that would return 403.
+	const isAdmin = useIsAdmin();
 	// --- UI state (refs) ---
 	const loading = ref(true);
 	const error = ref(null);
@@ -363,10 +366,13 @@ export function useDataPurgePanel() {
 		if (configsDebounceId) clearTimeout(configsDebounceId);
 	});
 	// --- Lifecycle ---
-	onMounted(fetchPurgeSettings);
+	onMounted(() => {
+		if (isAdmin.value) fetchPurgeSettings();
+	});
 	// --- Return ---
 	return {
 		// state
+		isAdmin,
 		purgeSettings,
 		configsSetting,
 		configsSaving,

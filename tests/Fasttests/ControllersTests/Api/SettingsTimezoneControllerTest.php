@@ -4,7 +4,7 @@ use App\Models\User;
 use Illuminate\Support\Facades\Cache;
 
 beforeEach(function () {
-    $this->user = User::factory()->create();
+    $this->user = User::factory()->create(['role' => 'Admin']);
     $this->actingAs($this->user);
 });
 

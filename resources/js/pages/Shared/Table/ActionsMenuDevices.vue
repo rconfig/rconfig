@@ -12,7 +12,7 @@ const showConfirmDisable = ref(false);
 const emits = defineEmits(["onEdit", "onDelete", "onDisable", "onClone", "onViewDetails", "onEnable", "onRoleAssignment"]);
 const { toastSuccess, toastError } = useToaster();
 const { copyItem, activeCopyIcon } = useCopy();
-const appDirPath = inject("appDirPath", null);
+const artisanCommand = inject("artisanCommand", null);
 
 const props = defineProps({
 	rowData: {
@@ -83,12 +83,12 @@ function handleRoleAssignment() {
 }
 
 function handleShowCopyDownloadDebug() {
-	if (!appDirPath) {
-		console.error("appDirPath not available");
+	if (!artisanCommand) {
+		console.error("artisanCommand not available");
 		return;
 	}
 
-	const cmdText = `cd ${appDirPath} && php artisan rconfig:download-device ${props.rowData.id} -d`;
+	const cmdText = `${artisanCommand} rconfig:download-device ${props.rowData.id} -d`;
 
 	try {
 		copyItem(props.rowData.id, cmdText);

@@ -1,0 +1,1 @@
+import{Go as e,O as t,to as n}from"./app-ngfpnpWO.js";function r(r){let i=t({dir:e(`ltr`)});return n(()=>r?.value||i.dir?.value||`ltr`)}export{r as t};

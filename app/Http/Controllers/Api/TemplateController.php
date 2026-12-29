@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Requests\StoreTemplateRequest;
 use App\Models\Template;
+use App\Services\Device\StoredCredentialGuard;
 use App\Services\Templates\TemplateReformatter;
 use App\Services\Utilities\PathContainmentService;
 use Illuminate\Http\Request;
@@ -45,6 +46,8 @@ class TemplateController extends ApiBaseController
 
     public function store(StoreTemplateRequest $request)
     {
+        app(StoredCredentialGuard::class)->ensureTemplateChangeAllowed();
+
         $fileName = $this->sanitizeFileName($request['templateName']);
 
         $storage_dir = storage_path() . '/app/rconfig/templates/';
@@ -103,6 +106,8 @@ class TemplateController extends ApiBaseController
      */
     public function update($id, StoreTemplateRequest $request)
     {
+        app(StoredCredentialGuard::class)->ensureTemplateChangeAllowed();
+
         $template = Template::findOrFail($id);
 
         $storage_dir = storage_path() . '/app/rconfig/templates/';

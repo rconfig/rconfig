@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Models\Device;
+use App\Services\Device\StoredCredentialGuard;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -119,6 +120,8 @@ class DeviceBulkUpdateController extends ApiBaseController
 
         $template_id = request('template_id');
         $device_ids = request('device_ids');
+
+        app(StoredCredentialGuard::class)->ensureBulkChangeAllowed($device_ids, ['device_template' => $template_id]);
 
         // Start the transaction
         DB::beginTransaction();
@@ -248,6 +251,8 @@ class DeviceBulkUpdateController extends ApiBaseController
         $cred_id = request('cred_id');
         $device_ids = request('device_ids');
 
+        app(StoredCredentialGuard::class)->ensureBulkChangeAllowed($device_ids, ['device_cred_id' => $cred_id]);
+
         // Start the transaction
         DB::beginTransaction();
 
@@ -279,6 +284,8 @@ class DeviceBulkUpdateController extends ApiBaseController
         $device_main_prompt = request('device_main_prompt');
         $device_ids = request('device_ids');
 
+        app(StoredCredentialGuard::class)->ensureBulkChangeAllowed($device_ids, ['device_main_prompt' => $device_main_prompt]);
+
         // Start the transaction
         DB::beginTransaction();
 
@@ -309,6 +316,8 @@ class DeviceBulkUpdateController extends ApiBaseController
 
         $device_enable_prompt = request('device_enable_prompt');
         $device_ids = request('device_ids');
+
+        app(StoredCredentialGuard::class)->ensureBulkChangeAllowed($device_ids, ['device_enable_prompt' => $device_enable_prompt]);
 
         // Start the transaction
         DB::beginTransaction();

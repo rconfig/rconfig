@@ -49,7 +49,9 @@ test('config history lists versions for device and command', function () {
         ->assertJsonCount(2, 'data');
 });
 
-test('compare options can be read updated and reset', function () {
+test('an admin can read, update and reset the compare options', function () {
+    $this->actingAs(User::factory()->create(['role' => 'Admin']));
+
     $read = $this->getJson('/api/settings/compare-options');
     $read->assertStatus(200);
 

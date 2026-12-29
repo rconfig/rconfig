@@ -9,9 +9,9 @@ use Illuminate\Support\Facades\Process;
  * crontabs. RCONFIG_CRON_DIR puts the script in test mode, and RCONFIG_CRONTAB
  * points at a fake crontab that keeps each user's crontab as a file in the
  * sandbox, so the real crontabs and /etc/cron.d are never read or written.
- * RCONFIG_PHP points at a stub that prints FAKE_WEB_USER in place of artisan
- * rconfig:web-user. "nobody" is the web user because it exists on RHEL, Ubuntu
- * and the CI runner. RCONFIG_OS_RELEASE points at a Rocky 9 os-release in the
+ * RCONFIG_TEST_WEB_USER replaces the web user for the OS. "nobody" is used
+ * because it exists on RHEL, Ubuntu and the CI runner. A fake php on PATH fails
+ * the test if the script runs PHP. RCONFIG_OS_RELEASE points at a Rocky 9 os-release in the
  * sandbox, so the result never depends on the OS the suite runs on.
  */
 beforeEach(function () {
@@ -23,7 +23,6 @@ beforeEach(function () {
         'cron' => "{$root}/cron.d",
         'crontabs' => "{$root}/crontabs",
         'backups' => "{$root}/backups",
-        'php' => "{$root}/fake-php",
         'crontab' => "{$root}/fake-crontab",
         'os-release' => "{$root}/os-release",
     ];
@@ -35,9 +34,6 @@ beforeEach(function () {
     File::copy(base_path('setup_cron.sh'), "{$this->sandbox['app']}/setup_cron.sh");
     chmod("{$this->sandbox['app']}/setup_cron.sh", 0755);
     File::put($this->sandbox['os-release'], "NAME=\"Rocky Linux\"\nID=\"rocky\"\nID_LIKE=\"rhel centos fedora\"\n");
-
-    File::put($this->sandbox['php'], "#!/bin/sh\nprintf '%s\\n' \"\$FAKE_WEB_USER\"\nexit \"\${FAKE_PHP_EXIT:-0}\"\n");
-    chmod($this->sandbox['php'], 0755);
 
     // Fake crontab: "-u USER -l" prints crontabs/USER, "-u USER FILE" replaces
     // it. Every call is logged so tests can tell whether a crontab was rewritten.
@@ -61,7 +57,7 @@ beforeEach(function () {
     // fakes shadow the real binaries, record the call and fail, and afterEach
     // asserts they were never run.
     File::makeDirectory("{$root}/bin");
-    foreach (['crontab', 'systemctl', 'restorecon'] as $binary) {
+    foreach (['crontab', 'systemctl', 'restorecon', 'php'] as $binary) {
         File::put("{$root}/bin/{$binary}", "#!/bin/sh\necho \"{$binary} \$*\" >> '{$root}/host-calls'\nexit 99\n");
         chmod("{$root}/bin/{$binary}", 0755);
     }
@@ -73,7 +69,7 @@ afterEach(function () {
 
     File::deleteDirectory($this->sandbox['root']);
 
-    expect($calls)->toBe('', 'setup_cron.sh called a real host binary while in test mode.');
+    expect($calls)->toBe('', 'setup_cron.sh ran PHP, or called a real host binary in test mode.');
 });
 
 /**
@@ -86,9 +82,8 @@ function runSetupCron(array $sandbox, string $webUser = 'nobody', array $env = [
         'RCONFIG_CRON_DIR' => $sandbox['cron'],
         'RCONFIG_CRONTAB' => $sandbox['crontab'],
         'RCONFIG_CRONTAB_BACKUP_DIR' => $sandbox['backups'],
-        'RCONFIG_PHP' => $sandbox['php'],
         'RCONFIG_OS_RELEASE' => $sandbox['os-release'],
-        'FAKE_WEB_USER' => $webUser,
+        'RCONFIG_TEST_WEB_USER' => $webUser,
         'PATH' => "{$sandbox['root']}/bin:" . getenv('PATH'),
     ], $env))->run([$script ?? "{$sandbox['app']}/setup_cron.sh"]);
 }
@@ -304,7 +299,6 @@ test('fails with nothing written when the web user is not usable', function (str
     'missing user' => ['rconfig_no_such_user', [], "web user 'rconfig_no_such_user' does not exist"],
     'uid 0' => ['root', [], 'must never run as root'],
     'invalid name' => ['Bad User!', [], 'not a valid user name'],
-    'artisan failure' => ['nobody', ['FAKE_PHP_EXIT' => '1'], 'could not detect the web user'],
 ]);
 
 test('is safe to run twice and gives the same result', function () {

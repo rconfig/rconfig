@@ -71,7 +71,7 @@ class LoginController extends Controller
 
             if ($this->attemptLogin($request)) {
                 if ($user = Auth::user()) {
-                    if ($this->isUnapprovedSocialiteUser($user)) {
+                    if ($user->isUnapprovedSsoAccount()) {
                         return $this->rejectUnapprovedSocialiteUser($request, $user);
                     }
 
@@ -93,20 +93,6 @@ class LoginController extends Controller
 
             return $this->sendFailedLoginResponse($request);
         }
-    }
-
-    /**
-     * An SSO provisioned account that an administrator has not approved yet.
-     *
-     * SocialiteController gates the SSO callback on is_socialite_approved, but
-     * that gate did not cover the local login path. An unapproved SSO account
-     * could set a password through the standard reset flow and sign in here,
-     * skipping approval entirely. Local only accounts are unaffected, since the
-     * check requires is_socialite.
-     */
-    private function isUnapprovedSocialiteUser(Authenticatable $user): bool
-    {
-        return (bool) $user->is_socialite && ! $user->is_socialite_approved;
     }
 
     /**

@@ -1,6 +1,5 @@
 <?php
 
-use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Tests\Traits\FakesHostFilesystem;
@@ -16,29 +15,15 @@ beforeEach(function () {
     Process::preventStrayProcesses();
 });
 
-test('runs setup_cron.sh from the app folder when root', function () {
+test('root is given the command too, and it does not look like a success', function () {
     $this->fakeHostFilesystem(isRoot: true);
-    Process::fake(['*' => Process::result("setup_cron: wrote /etc/cron.d/rconfig-core\n")]);
+    Process::fake();
 
     $this->artisan('rconfig:setup-cron')
-        ->expectsOutputToContain('setup_cron: wrote /etc/cron.d/rconfig-core')
-        ->expectsOutputToContain('Scheduler cron file installed')
-        ->assertExitCode(0);
-
-    Process::assertRanTimes(function (PendingProcess $process): bool {
-        return $process->command === ['bash', base_path('setup_cron.sh')]
-            && $process->path === base_path();
-    }, 1);
-});
-
-test('fails and says how to retry when setup_cron.sh fails', function () {
-    $this->fakeHostFilesystem(isRoot: true);
-    Process::fake(['*' => Process::result(errorOutput: "setup_cron: ERROR: web user 'apache' does not exist\n", exitCode: 1)]);
-
-    $this->artisan('rconfig:setup-cron')
-        ->expectsOutputToContain("web user 'apache' does not exist")
         ->expectsOutputToContain('sudo ./setup_cron.sh')
         ->assertExitCode(1);
+
+    Process::assertNothingRan();
 });
 
 test('prints the sudo command and runs nothing when not root', function () {

@@ -7,9 +7,9 @@ use Illuminate\Support\Facades\Process;
 /**
  * Drives setup_supervisor.sh against a throwaway app folder and Supervisor
  * config folder. RCONFIG_SUPERVISOR_DIR puts the script in test mode, so it
- * never reloads Supervisor or touches /etc. RCONFIG_PHP points at a stub that
- * prints FAKE_WEB_USER in place of artisan rconfig:web-user. "nobody" is used
- * as the web user because it exists on RHEL, Ubuntu and the CI runner.
+ * never reloads Supervisor or touches /etc. RCONFIG_TEST_WEB_USER replaces the
+ * web user for the OS. "nobody" is used because it exists on RHEL, Ubuntu and
+ * the CI runner. A fake php on PATH fails the test if the script runs PHP.
  * RCONFIG_OS_RELEASE points at a Rocky 9 os-release in the sandbox, so the
  * result never depends on the OS the suite runs on.
  */
@@ -22,7 +22,6 @@ beforeEach(function () {
         'root' => $root,
         'app' => "{$root}/app",
         'sup' => "{$root}/supervisor",
-        'php' => "{$root}/fake-php",
         'os-release' => "{$root}/os-release",
         'logrotate' => "{$root}/logrotate.d",
     ];
@@ -36,14 +35,11 @@ beforeEach(function () {
     File::copy(base_path('horizon_supervisor.ini'), "{$this->sandbox['app']}/horizon_supervisor.ini");
     File::put($this->sandbox['os-release'], "NAME=\"Rocky Linux\"\nID=\"rocky\"\nID_LIKE=\"rhel centos fedora\"\n");
 
-    File::put($this->sandbox['php'], "#!/bin/sh\nprintf '%s\\n' \"\$FAKE_WEB_USER\"\nexit \"\${FAKE_PHP_EXIT:-0}\"\n");
-    chmod($this->sandbox['php'], 0755);
-
     // Safety net: if the script ever ignores RCONFIG_SUPERVISOR_DIR it must not
     // reload the host's real Supervisor. These fakes shadow the real binaries,
     // record the call and fail, and afterEach asserts they were never run.
     File::makeDirectory("{$root}/bin");
-    foreach (['systemctl', 'supervisorctl'] as $binary) {
+    foreach (['systemctl', 'supervisorctl', 'php'] as $binary) {
         File::put("{$root}/bin/{$binary}", "#!/bin/sh\necho \"{$binary} \$*\" >> '{$root}/host-calls'\nexit 99\n");
         chmod("{$root}/bin/{$binary}", 0755);
     }
@@ -55,11 +51,11 @@ afterEach(function () {
 
     File::deleteDirectory($this->sandbox['root']);
 
-    expect($calls)->toBe('', 'setup_supervisor.sh tried to reload the real Supervisor while in test mode.');
+    expect($calls)->toBe('', 'setup_supervisor.sh ran PHP as root, or tried to reload the real Supervisor.');
 });
 
 /**
- * @param  array{root: string, app: string, sup: string, php: string, os-release: string, logrotate: string}  $sandbox
+ * @param  array{root: string, app: string, sup: string, os-release: string, logrotate: string}  $sandbox
  * @param  array<string, string>  $env
  */
 function runSetupSupervisor(array $sandbox, string $webUser = 'nobody', array $env = []): ProcessResult
@@ -67,10 +63,9 @@ function runSetupSupervisor(array $sandbox, string $webUser = 'nobody', array $e
     return Process::env(array_merge([
         'RCONFIG_SUPERVISOR_DIR' => $sandbox['sup'],
         'RCONFIG_SUPERVISOR_EXT' => 'ini',
-        'RCONFIG_PHP' => $sandbox['php'],
         'RCONFIG_OS_RELEASE' => $sandbox['os-release'],
         'RCONFIG_LOGROTATE_DIR' => $sandbox['logrotate'],
-        'FAKE_WEB_USER' => $webUser,
+        'RCONFIG_TEST_WEB_USER' => $webUser,
         'PATH' => "{$sandbox['root']}/bin:" . getenv('PATH'),
     ], $env))->run(["{$sandbox['app']}/setup_supervisor.sh"]);
 }
@@ -315,11 +310,11 @@ test('fails before writing anything when the web user is root', function () {
         ->and(supervisorDirEntries($this->sandbox['sup']))->toBe([]);
 });
 
-test('fails before writing anything when artisan cannot report the web user', function () {
-    $result = runSetupSupervisor($this->sandbox, env: ['FAKE_PHP_EXIT' => '1']);
+test('fails before writing anything when the web user is not a valid name', function () {
+    $result = runSetupSupervisor($this->sandbox, 'Bad User!');
 
     expect($result->exitCode())->not->toBe(0)
-        ->and($result->errorOutput())->toContain('could not detect the web user')
+        ->and($result->errorOutput())->toContain('not a valid user name')
         ->and(supervisorDirEntries($this->sandbox['sup']))->toBe([]);
 });
 
@@ -343,6 +338,46 @@ test('fails before writing anything when the stub has no user line', function ()
     expect($result->exitCode())->not->toBe(0)
         ->and($result->errorOutput())->toContain('has no user=nobody line')
         ->and(supervisorDirEntries($this->sandbox['sup']))->toBe([]);
+});
+
+test('refuses a stub that differs from the shipped one and writes nothing', function (Closure $edit, string $message) {
+    $stub = "{$this->sandbox['app']}/horizon_supervisor.ini";
+    $original = File::get($stub);
+    $edited = $edit($original);
+    File::put($stub, $edited);
+
+    $result = runSetupSupervisor($this->sandbox);
+
+    expect($edited)->not->toBe($original)
+        ->and($result->exitCode())->not->toBe(0)
+        ->and($result->errorOutput())->toContain($message)
+        ->and($result->errorOutput())->toContain('nothing was written')
+        ->and(supervisorDirEntries($this->sandbox['sup']))->toBe([])
+        ->and(supervisorDirEntries($this->sandbox['logrotate']))->toBe([]);
+})->with([
+    'extra program with no user' => [fn (string $stub): string => $stub . "\n[program:extra]\ncommand=/bin/true\n", "unexpected section '[program:extra]'"],
+    'extra program with user=0' => [fn (string $stub): string => $stub . "\n[program:extra]\ncommand=/bin/true\nuser=0\n", "unexpected section '[program:extra]'"],
+    'extra program as the web user' => [fn (string $stub): string => $stub . "\n[program:extra]\ncommand=/bin/true\nuser=RCONFIG_WEB_USER\n", "unexpected section '[program:extra]'"],
+    'event listener' => [fn (string $stub): string => $stub . "\n[eventlistener:extra]\ncommand=/bin/true\nevents=TICK_60\n", "unexpected section '[eventlistener:extra]'"],
+    'group' => [fn (string $stub): string => $stub . "\n[group:extra]\nprograms=rconfig-core-horizon\n", "unexpected section '[group:extra]'"],
+    'include' => [fn (string $stub): string => $stub . "\n[include]\nfiles=/tmp/*.ini\n", "unexpected section '[include]'"],
+    'indented section' => [fn (string $stub): string => $stub . "\n  [program:extra]\ncommand=/bin/true\n", "unexpected section '  [program:extra]'"],
+    'section hidden behind a carriage return' => [fn (string $stub): string => $stub . "; note\r[program:extra]\rcommand=/bin/true\n", 'control character'],
+    'expected section twice' => [fn (string $stub): string => $stub . "\n[program:rconfig-core-horizon]\n", 'more than once'],
+    'unknown key' => [fn (string $stub): string => $stub . "\nenvironment=A=\"b\"\n", "unexpected line 'environment="],
+    'key set twice' => [fn (string $stub): string => $stub . "\nautostart=true\n", 'sets autostart more than once'],
+    'missing key' => [fn (string $stub): string => str_replace("stderr_logfile=/dev/null\n", '', $stub), 'has no stderr_logfile=/dev/null line'],
+    'changed stdout_logfile' => [fn (string $stub): string => str_replace('stdout_logfile=/dev/null', 'stdout_logfile=/tmp/extra.log', $stub), "'stdout_logfile=/tmp/extra.log' where 'stdout_logfile=/dev/null' is expected"],
+    'changed command' => [fn (string $stub): string => str_replace('artisan horizon >>', 'artisan other >>', $stub), 'artisan other >>'],
+    'user=root' => [fn (string $stub): string => str_replace('user=RCONFIG_WEB_USER', 'user=root', $stub), "'user=root' where 'user=nobody' is expected"],
+    'user=0' => [fn (string $stub): string => str_replace('user=RCONFIG_WEB_USER', 'user=0', $stub), "'user=0' where 'user=nobody' is expected"],
+]);
+
+test('the stock stub still passes validation', function () {
+    $result = runSetupSupervisor($this->sandbox);
+
+    expect($result->successful())->toBeTrue($result->errorOutput())
+        ->and(supervisorDirEntries($this->sandbox['sup']))->toBe(['rconfig-core-horizon.ini']);
 });
 
 test('a failed run leaves an existing old symlink in place', function () {
@@ -508,7 +543,7 @@ test('fails before writing anything when the stub logs somewhere the logrotate f
     $result = runSetupSupervisor($this->sandbox);
 
     expect($result->exitCode())->not->toBe(0)
-        ->and($result->errorOutput())->toContain('so the logrotate file would rotate the wrong file')
+        ->and($result->errorOutput())->toContain('storage/logs/other.log 2>&1')
         ->and(supervisorDirEntries($this->sandbox['sup']))->toBe([])
         ->and(supervisorDirEntries($this->sandbox['logrotate']))->toBe([]);
 });

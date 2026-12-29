@@ -2,8 +2,10 @@
 import { ref, computed } from "vue";
 import { Menubar, MenubarItem, MenubarMenu, MenubarContent, MenubarTrigger, MenubarSub, MenubarSubContent, MenubarSubTrigger } from "@/components/ui/menubar";
 import { useRouter } from "vue-router";
+import { useIsAdmin } from "@/composables/useIsAdmin";
 
 const router = useRouter();
+const isAdmin = useIsAdmin();
 
 // Define the sections with their items and collapsible states
 const sections = computed(() => [
@@ -11,10 +13,14 @@ const sections = computed(() => [
 		heading: "System Management",
 		openState: ref(false),
 		items: [
-			{
-				title: "System",
-				href: "/settings/system",
-			},
+			...(isAdmin.value
+				? [
+					{
+						title: "System",
+						href: "/settings/system",
+					},
+				]
+				: []),
 			{
 				title: "Update",
 				href: "/settings/update",
@@ -29,10 +35,14 @@ const sections = computed(() => [
 		heading: "Security & Access",
 		openState: ref(false),
 		items: [
-			{
-				title: "Security Center",
-				href: "/settings/security",
-			},
+			...(isAdmin.value
+				? [
+					{
+						title: "Security Center",
+						href: "/settings/security",
+					},
+				]
+				: []),
 			{
 				title: "Device Credentials",
 				href: "/settings/credentials",
@@ -47,10 +57,14 @@ const sections = computed(() => [
 				title: "Data Migration",
 				href: "/settings/data-migration",
 			},
-			{
-				title: "Data Purge",
-				href: "/settings/data-purge",
-			},
+			...(isAdmin.value
+				? [
+					{
+						title: "Data Purge",
+						href: "/settings/data-purge",
+					},
+				]
+				: []),
 		],
 	},
 	{
@@ -65,10 +79,14 @@ const sections = computed(() => [
 				title: "Application Logs",
 				href: "/settings/logs",
 			},
-			{
-				title: "Scheduled Tasks",
-				href: "/settings/scheduledtasks",
-			},
+			...(isAdmin.value
+				? [
+					{
+						title: "Scheduled Tasks",
+						href: "/settings/scheduled-tasks",
+					},
+				]
+				: []),
 		],
 	},
 	{

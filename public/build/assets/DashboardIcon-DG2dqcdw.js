@@ -1,0 +1,1 @@
+import{Eo as e,Qo as t,Yn as n,Zo as r,ro as i}from"./app-ngfpnpWO.js";var a={__name:`DashboardIcon`,props:{height:{type:Number,default:16},width:{type:Number,default:16},class:{type:String,default:``}},setup(a){let o=a;return(s,c)=>(e(),i(r(n),{width:a.width,height:a.height,color:`#c8d1f3`,class:t(o.class)},null,8,[`width`,`height`,`class`]))}};export{a as default};

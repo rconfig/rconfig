@@ -9,12 +9,12 @@ class StoreSettingsDebugRequest extends FormRequest
 {
     /**
      * Determine if the user is authorized to make this request.
-     *
-     * @return bool
      */
-    public function authorize()
+    public function authorize(): bool
     {
-        return auth()->check(); // returning true if user is logged in
+        $actingUser = $this->user();
+
+        return $actingUser !== null && $actingUser->isAdmin();
     }
 
     /**

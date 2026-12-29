@@ -48,7 +48,23 @@ class UserController extends ApiBaseController
 
     public function update($id, StoreUserRequest $request)
     {
-        return parent::updateResource($id, $request->toDTO()->toArray());
+        $response = parent::updateResource($id, $request->toDTO()->toArray());
+        $this->refreshSignedInUser($id);
+
+        return $response;
+    }
+
+    /**
+     * Reload the signed-in user after their own password may have changed.
+     *
+     * The session check stores the password hash of this instance when the request
+     * ends. A stale one would sign out the person who made the change.
+     */
+    private function refreshSignedInUser(int|string $changedUserId): void
+    {
+        if ((int) Auth::id() === (int) $changedUserId) {
+            Auth::user()->refresh();
+        }
     }
 
     /**

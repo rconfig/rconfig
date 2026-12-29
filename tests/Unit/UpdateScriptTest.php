@@ -20,8 +20,8 @@ use Illuminate\Support\Facades\Process;
  */
 const UPDATE_SAFE_TOOLS = [
     'bash', 'env', 'sed', 'awk', 'grep', 'cat', 'tr', 'cut', 'head', 'tail', 'dirname', 'basename',
-    'readlink', 'mkdir', 'mktemp', 'rm', 'cp', 'mv', 'date', 'tee', 'find', 'getent', 'stat', 'flock',
-    'touch', 'ls', 'ln',
+    'readlink', 'mkdir', 'mktemp', 'rm', 'cp', 'mv', 'date', 'tee', 'find', 'getent', 'flock',
+    'touch', 'ls', 'ln', 'chmod',
 ];
 
 beforeEach(function () {
@@ -52,7 +52,14 @@ beforeEach(function () {
 });
 
 afterEach(function () {
+    $calls = updateCalls($this->sandbox);
+
     File::deleteDirectory($this->sandbox['root']);
+
+    // Holds for every run in this file, including failures and rollbacks: root
+    // never runs PHP code from the app folder, and never runs composer.
+    // "php -r" only prints the PHP version and loads no app file.
+    expect(array_values(preg_grep('/^\[root\] (php (?!-r )|composer )/', $calls)))->toBe([]);
 });
 
 /**
@@ -80,14 +87,16 @@ function buildUpdateApp(array $sandbox): void
     File::put("{$app}/storage/app/rconfig/data/showrun.txt", "config\n");
     File::put("{$app}/bootstrap/cache/packages.php", "<?php return [];\n");
 
-    // Both setup scripts run artisan as root in real life, which is why the
-    // final ownership fix has to come after them.
+    // The real ownership script, since chown is a recording fake here.
+    File::copy(base_path('setup_permissions.sh'), "{$app}/setup_permissions.sh");
+    // The real composer script too: composer, runuser and chown are fakes.
+    File::copy(base_path('setup_vendor.sh'), "{$app}/setup_vendor.sh");
+
     foreach (['setup_supervisor.sh', 'setup_cron.sh'] as $script) {
         File::put("{$app}/{$script}", <<<SH
             #!/bin/sh
             . '{$sandbox['bin']}/.fake-lib'
             record {$script} "defer=\${RCONFIG_SUPERVISOR_DEFER_START:-}"
-            php '{$app}/artisan' rconfig:web-user >/dev/null
             SH);
         chmod("{$app}/{$script}", 0755);
     }
@@ -119,20 +128,42 @@ function buildUpdateBin(array $sandbox): void
         }
         SH);
 
+    $stat = trim((string) shell_exec('command -v stat'));
+
     $fakes = [
         'id' => <<<'SH'
             [ "$1" = "-u" ] && echo "${FAKE_UID:-0}"
             SH,
         'sleep' => ':',
+        // The real stat, except that FAKE_CODE_OWNER decides who owns .git, so
+        // both owner cases are tested whoever runs the suite.
+        'stat' => <<<SH
+            # chown is a fake, so the app folder never really becomes root's.
+            if [ "\$1 \$2" = "-c %u" ]; then
+                echo 0
+                exit 0
+            fi
+            if [ -n "\${FAKE_CODE_OWNER:-}" ] && [ "\$1 \$2" = "-c %U" ]; then
+                echo "\$FAKE_CODE_OWNER"
+                exit 0
+            fi
+            exec {$stat} "\$@"
+            SH,
+        // find -execdir passes "./name" from inside its folder; the log gets the full path.
         'chown' => <<<SH
+            for arg in "\$@"; do
+                shift
+                case "\$arg" in ./*) arg="\$(pwd)/\${arg#./}" ;; esac
+                set -- "\$@" "\$arg"
+            done
             record chown "\$@"
-            if [ -n "\${FAKE_CHOWN_FAIL_ONCE:-}" ] && [ "\$1" = "-h" ] && [ ! -e '{$sandbox['root']}/chown-failed' ]; then
+            if [ -n "\${FAKE_CHOWN_FAIL_ONCE:-}" ] && [ "\$1" = "-h" ] && [ "\${2%%:*}" = "nobody" ] && [ ! -e '{$sandbox['root']}/chown-failed' ]; then
                 touch '{$sandbox['root']}/chown-failed'
                 exit 1
             fi
             SH,
         'runuser' => <<<'SH'
-            record runuser "$1" "$2"
+            record runuser "$1" "$2" "$4"
             [ "$1" = "-u" ] && [ "$3" = "--" ] || { echo "fake runuser: expected -u USER --" >&2; exit 2; }
             FAKE_AS="$2"; export FAKE_AS
             shift 3
@@ -167,7 +198,6 @@ function buildUpdateBin(array $sandbox): void
             fi
             app="$(dirname "$1")"
             case "$2" in
-                rconfig:web-user) printf '%s\n' "${FAKE_WEB_USER:-nobody}" ;;
                 down) touch "$app/storage/framework/down" ;;
                 up) rm -f "$app/storage/framework/down" ;;
                 rconfig:check-worker-user)
@@ -281,7 +311,10 @@ function runUpdate(array $sandbox, array $arguments = ['--no-pull'], array $env 
         'RCONFIG_HORIZON_START_WAIT' => '3',
         'RCONFIG_APACHE_VHOST_DIR' => $sandbox['apache'],
         'IS_DOCKER' => '',
-        'FAKE_WEB_USER' => 'nobody',
+        'RCONFIG_TEST_WEB_USER' => 'nobody',
+        'RCONFIG_PERMISSIONS_TEST' => '1',
+        'RCONFIG_VENDOR_TEST' => '1',
+        'FAKE_CODE_OWNER' => 'nobody',
     ], $env))->run(array_merge([$script ?? "{$sandbox['app']}/update.sh"], $arguments));
 }
 
@@ -345,16 +378,6 @@ function updateOutput(ProcessResult $result): string
     return $result->output() . $result->errorOutput();
 }
 
-/**
- * The user the code owner steps run as: the owner of the sandbox .git.
- *
- * @param  array<string, string>  $sandbox
- */
-function sandboxCodeOwner(array $sandbox): string
-{
-    return posix_getpwuid(fileowner("{$sandbox['app']}/.git"))['name'];
-}
-
 function expectNoUnplannedBinary(ProcessResult $result): void
 {
     expect($result->output() . $result->errorOutput())->not->toContain('command not found');
@@ -371,18 +394,16 @@ test('a full run does every step in the right order and ends with the app up and
     expect($result->successful())->toBeTrue($result->output() . $result->errorOutput());
 
     $order = [
-        "[root] php {$app}/artisan down",
+        "[nobody] php {$app}/artisan down",
         'supervisorctl stop rconfig-core-horizon',
         'composer install --no-dev --no-interaction --no-scripts',
-        "[root] php {$app}/artisan rconfig:web-user",
         "[nobody] php {$app}/artisan optimize:clear",
         "[nobody] php {$app}/artisan package:discover",
-        "[nobody] php {$app}/artisan down",
         "[nobody] php {$app}/artisan migrate --force",
         "[nobody] php {$app}/artisan rconfig:sync-tasks",
         "[nobody] php {$app}/artisan rconfig:redis-secure --no-restart",
         'setup_supervisor.sh defer=1',
-        'setup_cron.sh',
+        '[root] setup_cron.sh',
         "[nobody] php {$app}/artisan optimize",
         'supervisorctl update',
         'systemctl restart httpd',
@@ -400,25 +421,22 @@ test('a full run does every step in the right order and ends with the app up and
         ->and(updateOutput($result))->toContain('done. rConfig V8 Core is upgraded.');
 });
 
-test('every artisan call after composer runs as the web user, except the two setup scripts and the web user lookup', function () {
+test('every artisan call runs as the web user, from the first maintenance step on', function () {
     runUpdate($this->sandbox);
     $calls = updateCalls($this->sandbox);
-    $composer = firstCall($calls, 'composer install');
+    $artisan = array_values(array_filter($calls, fn (string $call): bool => str_contains($call, '/artisan ') && str_contains($call, '] php ')));
 
-    $rootArtisanAfterComposer = array_values(array_filter(
-        array_slice($calls, $composer + 1),
-        fn (string $call): bool => str_starts_with($call, '[root] php ')
-    ));
-
-    expect($rootArtisanAfterComposer)->toHaveCount(3)
-        ->and($rootArtisanAfterComposer)->each->toEndWith('artisan rconfig:web-user');
+    expect(count($artisan))->toBeGreaterThan(5)
+        ->and($artisan)->each->toStartWith('[nobody] php ')
+        ->and($artisan[0])->toEndWith('artisan down')
+        ->and(array_filter($artisan, fn (string $call): bool => callMatches($call, 'artisan down')))->toHaveCount(2);
 });
 
-test('ownership is fixed after every root artisan step and before Horizon starts', function () {
+test('ownership is fixed after both setup scripts and before Horizon starts', function () {
     runUpdate($this->sandbox);
     $calls = updateCalls($this->sandbox);
 
-    $lastRootArtisan = lastCall($calls, '[root] php');
+    $setupCron = lastCall($calls, '[root] setup_cron.sh');
     $lastChown = lastCall($calls, '[root] chown');
     $firstStart = min(array_filter([
         firstCall($calls, 'supervisorctl update'),
@@ -427,7 +445,8 @@ test('ownership is fixed after every root artisan step and before Horizon starts
     ], fn (?int $index): bool => $index !== null));
 
     expect($lastChown)->not->toBeNull()
-        ->and($lastChown)->toBeGreaterThan($lastRootArtisan)
+        ->and($setupCron)->not->toBeNull()
+        ->and($lastChown)->toBeGreaterThan($setupCron)
         ->and($firstStart)->toBeGreaterThan($lastChown)
         ->and($calls[$lastChown])->toContain('-h nobody:');
 });
@@ -446,15 +465,78 @@ test('Horizon is never started before ownership is fixed, and setup_supervisor.s
         ->and(min($starts))->toBeGreaterThan($lastChown);
 });
 
-test('git and composer run as the owner of the app folder', function () {
-    $owner = sandboxCodeOwner($this->sandbox);
+test('git runs as the owner of the code, and composer always as the web user with only vendor lent to it', function (string $codeOwner, bool $vendorExists) {
+    $vendor = "{$this->sandbox['app']}/vendor";
+    if ($vendorExists) {
+        File::makeDirectory($vendor, 0755);
+    }
 
-    runUpdate($this->sandbox, [], ['FAKE_GIT_NEW_SCRIPT' => "{$this->sandbox['app']}/update.sh"]);
+    $result = runUpdate($this->sandbox, [], [
+        'FAKE_GIT_NEW_SCRIPT' => "{$this->sandbox['app']}/update.sh",
+        'FAKE_CODE_OWNER' => $codeOwner,
+    ]);
+    $calls = updateCalls($this->sandbox);
+    $composer = firstCall($calls, 'composer install');
+
+    expect($result->successful())->toBeTrue(updateOutput($result))
+        ->and($calls[firstCall($calls, 'git -C')])->toStartWith("[{$codeOwner}] ")
+        ->and($calls[$composer])->toStartWith('[nobody] ')
+        ->and($calls[$composer - 1])->toMatch('#^\[nobody\] |^\[root\] runuser #')
+        ->and(implode("\n", array_slice($calls, 0, $composer)))->toMatch('#chown -hR nobody:\d+ ' . preg_quote($vendor, '#') . '$#m')
+        ->and($calls[$composer + 1])->toMatch('#^\[root\] chown -hR root:\d+ ' . preg_quote($vendor, '#') . '$#');
+})->with(['nobody', 'daemon', 'root'])->with(['vendor exists' => true, 'vendor is missing' => false]);
+
+test('root takes ownership of the code after the pull and before composer', function () {
+    $result = runUpdate($this->sandbox, [], ['FAKE_GIT_NEW_SCRIPT' => "{$this->sandbox['app']}/update.sh"]);
+    $calls = updateCalls($this->sandbox);
+    $app = $this->sandbox['app'];
+    $artisan = array_keys(preg_grep('#^\[root\] chown -hR root:\d+ ' . preg_quote("{$app}/artisan", '#') . '$#', $calls));
+
+    expect($result->successful())->toBeTrue(updateOutput($result))
+        ->and($artisan)->toHaveCount(2)
+        ->and($artisan[0])->toBeGreaterThan(firstCall($calls, 'git -C'))
+        ->and($artisan[0])->toBeLessThan(firstCall($calls, 'composer install'))
+        ->and($artisan[1])->toBeGreaterThan(firstCall($calls, '[root] setup_cron.sh'))
+        ->and($artisan[1])->toBeLessThan(firstCall($calls, 'supervisorctl update'));
+});
+
+test('vendor is handed back when composer fails', function () {
+    File::makeDirectory("{$this->sandbox['app']}/vendor", 0755);
+
+    $result = runUpdate($this->sandbox, ['--no-pull'], ['FAKE_CODE_OWNER' => 'root', 'FAKE_FAIL' => 'composer install']);
     $calls = updateCalls($this->sandbox);
 
-    expect($calls[firstCall($calls, 'git -C')])->toStartWith("[{$owner}] ")
-        ->and($calls[firstCall($calls, 'composer install')])->toStartWith("[{$owner}] ");
+    expect($result->exitCode())->toBe(1)
+        ->and(updateOutput($result))->toContain("the step 'composer install' failed")
+        ->and($calls[firstCall($calls, 'composer install') + 1])->toMatch('#^\[root\] chown -hR root:\d+ .*/vendor$#')
+        ->and(firstCall($calls, 'artisan migrate'))->toBeNull();
 });
+
+test('a vendor symlink is refused before anything is handed over', function () {
+    symlink($this->sandbox['logs'], "{$this->sandbox['app']}/vendor");
+
+    $result = runUpdate($this->sandbox, ['--no-pull'], ['FAKE_CODE_OWNER' => 'root']);
+    $calls = updateCalls($this->sandbox);
+
+    expect($result->exitCode())->toBe(1)
+        ->and(updateOutput($result))->toContain('vendor is a symlink')
+        ->and(preg_grep('/ chown -hR nobody:/', $calls))->toBe([])
+        ->and(firstCall($calls, 'composer install'))->toBeNull();
+});
+
+test('an unusable web user stops the run before anything changes', function (string $webUser, string $message) {
+    $result = runUpdate($this->sandbox, [], ['RCONFIG_TEST_WEB_USER' => $webUser]);
+    $calls = updateCalls($this->sandbox);
+
+    expect($result->exitCode())->toBe(1)
+        ->and(updateOutput($result))->toContain($message)
+        ->and(updateOutput($result))->toContain('Nothing was changed')
+        ->and(firstCall($calls, 'supervisorctl stop'))->toBeNull()
+        ->and(firstCall($calls, '] git'))->toBeNull();
+})->with([
+    'missing user' => ['rconfig_no_such_user', "web user 'rconfig_no_such_user' does not exist"],
+    'uid 0' => ['root', 'must never run as root'],
+]);
 
 test('stale compiled manifests are removed after composer so artisan can boot without dev packages', function () {
     $result = runUpdate($this->sandbox);
@@ -467,7 +549,7 @@ test('stale compiled manifests are removed after composer so artisan can boot wi
 
 test('the ownership fix passes every file not owned by the web user to chown -h', function () {
     $result = runUpdate($this->sandbox);
-    $chowned = implode("\n", array_filter(updateCalls($this->sandbox), fn (string $call): bool => str_contains($call, '] chown -h')));
+    $chowned = implode("\n", array_filter(updateCalls($this->sandbox), fn (string $call): bool => str_contains($call, '] chown -h nobody:')));
     $app = $this->sandbox['app'];
 
     expect($result->successful())->toBeTrue($result->errorOutput())
@@ -491,6 +573,8 @@ test('the ownership fix leaves files already owned by the web user alone', funct
                 chgrp($item->getPathname(), $nobody['gid']);
             }
         }
+        chown("{$app}/.env", $nobody['uid']);
+        chgrp("{$app}/.env", $nobody['gid']);
         // One file still owned by root, as an older release would leave it.
         File::put("{$app}/storage/logs/root-owned.log", "x\n");
         chown("{$app}/storage/logs/root-owned.log", 0);
@@ -498,14 +582,14 @@ test('the ownership fix leaves files already owned by the web user alone', funct
         $webUser = posix_getpwuid(posix_geteuid())['name'];
     }
 
-    $result = runUpdate($this->sandbox, env: ['FAKE_WEB_USER' => $webUser]);
-    $chowns = array_values(array_filter(updateCalls($this->sandbox), fn (string $call): bool => str_contains($call, '] chown -h')));
+    $result = runUpdate($this->sandbox, env: ['RCONFIG_TEST_WEB_USER' => $webUser]);
+    $chowns = array_values(array_filter(updateCalls($this->sandbox), fn (string $call): bool => str_contains($call, "] chown -h {$webUser}:")));
 
     expect($result->successful())->toBeTrue($result->errorOutput());
 
     if (posix_geteuid() === 0) {
-        // The down file is written by the root maintenance step, so it is
-        // the only other file that needs handing over.
+        // The down file: the fake runuser does not switch user, so it is
+        // root's here. On a real host the web user writes it.
         $paths = collect($chowns)
             ->flatMap(fn (string $call): array => array_slice(explode(' ', $call), 4))
             ->unique()->sort()->values()->all();
@@ -549,7 +633,7 @@ test('--no-pull skips git entirely', function () {
     $result = runUpdate($this->sandbox, ['--no-pull']);
 
     expect($result->successful())->toBeTrue($result->errorOutput())
-        ->and(firstCall(updateCalls($this->sandbox), 'git'))->toBeNull()
+        ->and(firstCall(updateCalls($this->sandbox), '] git'))->toBeNull()
         ->and(firstCall(updateCalls($this->sandbox), 'composer install'))->not->toBeNull();
 });
 
@@ -566,11 +650,12 @@ test('a failure at a step stops the run, says which step, and runs nothing after
         ->and(firstCall($calls, $nextCall))->toBeNull()
         ->and(updateOutput($result))->not->toContain('done. rConfig V8 Core is upgraded.');
 })->with([
-    'composer' => ['composer install', 'composer install', 'rconfig:web-user', 'left in maintenance mode'],
-    'ownership' => ['chown -h', 'fix ownership', 'artisan optimize:clear', 'left in maintenance mode'],
-    'migrate' => ['artisan migrate', 'migrate', 'setup_supervisor.sh', 'left in maintenance mode'],
-    'setup_supervisor.sh' => ['setup_supervisor.sh', 'Supervisor config', 'setup_cron.sh', 'left in maintenance mode'],
-    'setup_cron.sh' => ['setup_cron.sh', 'scheduler cron file', 'artisan optimize', 'left in maintenance mode'],
+    'composer' => ['composer install', 'composer install', 'artisan optimize:clear', 'left in maintenance mode'],
+    'ownership' => ['chown -h', 'file ownership', 'composer install', 'left in maintenance mode'],
+    'code ownership' => ['chown -hR', 'file ownership', 'composer install', 'left in maintenance mode'],
+    'migrate' => ['artisan migrate', 'migrate', '[root] setup_supervisor.sh', 'left in maintenance mode'],
+    'setup_supervisor.sh' => ['setup_supervisor.sh defer=1', 'Supervisor config', '[root] setup_cron.sh', 'left in maintenance mode'],
+    'setup_cron.sh' => ['setup_cron.sh defer=', 'scheduler cron file', 'artisan optimize', 'left in maintenance mode'],
     'rebuild caches' => ['artisan optimize', 'rebuild caches', 'supervisorctl update', 'left in maintenance mode'],
     'start Horizon' => ['supervisorctl update', 'start Horizon', 'systemctl restart', 'left in maintenance mode'],
     'web server' => ['systemctl restart httpd', 'restart the web server', 'artisan up', 'left in maintenance mode'],
@@ -610,7 +695,7 @@ test('a failure stopping Horizon rolls back and never pulls', function () {
 
     expect($result->exitCode())->toBe(1)
         ->and(updateOutput($result))->toContain("the step 'stop Horizon' failed")
-        ->and(firstCall($calls, 'git'))->toBeNull()
+        ->and(firstCall($calls, '] git'))->toBeNull()
         ->and(file_exists("{$this->sandbox['app']}/storage/framework/down"))->toBeFalse();
 });
 
@@ -758,9 +843,14 @@ test('running it twice gives the same calls and the same end state', function ()
     // mktemp names differ on each run; they show up when the code owner is not root, as in CI.
     $callsWithoutTempNames = fn (): array => preg_replace('/tmp\.[A-Za-z0-9]{10}\b/', 'tmp.XXXXXXXXXX', updateCalls($this->sandbox));
 
+    // The first run would otherwise create it, and the second would find it.
+    File::makeDirectory("{$this->sandbox['app']}/vendor", 0755);
+
     $first = runUpdate($this->sandbox);
     $firstCalls = $callsWithoutTempNames();
     unlink($this->sandbox['calls']);
+    // On a real host package:discover writes this again; artisan is a fake here.
+    File::put("{$this->sandbox['app']}/bootstrap/cache/packages.php", "<?php return [];\n");
 
     $second = runUpdate($this->sandbox);
 
@@ -869,7 +959,7 @@ test('it refuses Amazon Linux before changing anything and says how to stay on t
     $result = runUpdate($this->sandbox);
     $output = updateOutput($result);
     $app = $this->sandbox['app'];
-    $owner = sandboxCodeOwner($this->sandbox);
+    $owner = 'nobody';
 
     expect($result->exitCode())->toBe(1)
         ->and($output)->toContain('update: ERROR: Amazon Linux is no longer supported from 8.2.19. Stay on your current version and contact support. Supported: Rocky, AlmaLinux, RHEL and CentOS 8 or 9, and Ubuntu 22.04 or later.')
@@ -957,78 +1047,152 @@ test('it refuses an unknown option before doing anything', function () {
 
     expect($result->exitCode())->toBe(1)
         ->and(updateOutput($result))->toContain("unknown option '--force'")
+        ->and(updateOutput($result))->toContain('sudo -u <web user> php artisan up')
         ->and(updateCalls($this->sandbox))->toBe([]);
 });
 
-// --- Apache vhost link and security check ---------------------------------------------------------
+// --- Apache site configuration and security check --------------------------------------------------
 
 /**
- * An install set up by the old setup_apache.sh: Apache links to the tracked
- * rconfig-vhost.conf, which holds local edits. .upstream-vhost is what the
- * fake git checkout restores.
+ * An install set up by an old setup_apache.sh: Apache links to a file with
+ * local edits in the app folder. .upstream-vhost is what the fake git checkout
+ * restores. Returns the path Apache loads.
  *
  * @param  array<string, string>  $sandbox
  */
-function linkApacheToTrackedVhost(array $sandbox): void
+function linkApacheIntoApp(array $sandbox, string $file, string $contents = "ServerName netops.example.org\n"): string
 {
-    File::put("{$sandbox['app']}/rconfig-vhost.conf", "ServerName netops.example.org\n");
+    $link = "{$sandbox['apache']}/rconfig-vhost.conf";
+    File::put("{$sandbox['app']}/{$file}", $contents);
     File::put("{$sandbox['app']}/.upstream-vhost", "ServerName YourServerName\n");
-    symlink("{$sandbox['app']}/rconfig-vhost.conf", "{$sandbox['apache']}/rconfig-vhost.conf");
+    symlink("{$sandbox['app']}/{$file}", $link);
+
+    return $link;
 }
 
-test('an old vhost link moves to an untracked copy with the local edits, before the restart, and the tracked file is restored', function () {
-    linkApacheToTrackedVhost($this->sandbox);
-    $app = $this->sandbox['app'];
+/**
+ * Files left in the Apache folder, including hidden staging files.
+ *
+ * @param  array<string, string>  $sandbox
+ * @return list<string>
+ */
+function apacheFolder(array $sandbox): array
+{
+    return array_values(array_diff(scandir($sandbox['apache']), ['.', '..']));
+}
+
+test('a site configuration linked from the app folder becomes a root owned file with the same contents, before the restart', function (string $file) {
+    $link = linkApacheIntoApp($this->sandbox, $file);
 
     $result = runUpdate($this->sandbox);
     $calls = updateCalls($this->sandbox);
 
     expectNoUnplannedBinary($result);
     expect($result->successful())->toBeTrue(updateOutput($result))
-        ->and(readlink("{$this->sandbox['apache']}/rconfig-vhost.conf"))->toBe("{$app}/rconfig-vhost.local.conf")
-        ->and(File::get("{$app}/rconfig-vhost.local.conf"))->toBe("ServerName netops.example.org\n")
-        ->and(File::get("{$app}/rconfig-vhost.conf"))->toBe("ServerName YourServerName\n")
-        ->and(firstCall($calls, 'apachectl configtest'))->toBeLessThan(firstCall($calls, "git -C {$app} checkout -- rconfig-vhost.conf"))
-        ->and(firstCall($calls, "git -C {$app} checkout -- rconfig-vhost.conf"))->toBeLessThan(firstCall($calls, 'systemctl restart httpd'));
+        ->and(is_link($link))->toBeFalse()
+        ->and(File::get($link))->toBe("ServerName netops.example.org\n")
+        ->and(fileperms($link) & 0777)->toBe(0644)
+        ->and(apacheFolder($this->sandbox))->toBe(['rconfig-vhost.conf'])
+        ->and(implode("\n", $calls))->toContain("[root] chown root:root {$this->sandbox['apache']}/.rconfig-vhost.")
+        ->and(firstCall($calls, 'chown root:root'))->toBeLessThan(firstCall($calls, 'systemctl restart httpd'))
+        ->and(firstCall($calls, 'apachectl configtest'))->toBeLessThan(firstCall($calls, 'systemctl restart httpd'));
+
+    // What the web user does to the old file afterwards no longer reaches Apache.
+    File::put("{$this->sandbox['app']}/{$file}", "planted\n");
+    expect(File::get($link))->toBe("ServerName netops.example.org\n");
+})->with(['rconfig-vhost.conf', 'rconfig-vhost.local.conf']);
+
+test('the tracked vhost file is restored once its edits are in the Apache folder', function () {
+    linkApacheIntoApp($this->sandbox, 'rconfig-vhost.conf');
+
+    $result = runUpdate($this->sandbox);
+
+    expect($result->successful())->toBeTrue(updateOutput($result))
+        ->and(File::get("{$this->sandbox['app']}/rconfig-vhost.conf"))->toBe("ServerName YourServerName\n");
 });
 
-test('a rejected Apache config puts the vhost link back, keeps the tracked file and the upgrade finishes', function () {
-    linkApacheToTrackedVhost($this->sandbox);
+test('a link under another name, or one that reaches the app folder through a second link, is replaced too', function () {
     $app = $this->sandbox['app'];
+    $custom = "{$this->sandbox['apache']}/custom.conf";
+    File::put("{$app}/rconfig-vhost.local.conf", "ServerName netops.example.org\n");
+    symlink("{$app}/rconfig-vhost.local.conf", "{$this->sandbox['root']}/available.conf");
+    symlink("{$this->sandbox['root']}/available.conf", $custom);
+
+    $result = runUpdate($this->sandbox);
+
+    expect($result->successful())->toBeTrue(updateOutput($result))
+        ->and(is_link($custom))->toBeFalse()
+        ->and(File::get($custom))->toBe("ServerName netops.example.org\n");
+});
+
+test('the old file is read as the web user, so a link planted in its place cannot make root copy a private file', function () {
+    $app = $this->sandbox['app'];
+    $link = linkApacheIntoApp($this->sandbox, 'rconfig-vhost.local.conf');
+    unlink("{$app}/rconfig-vhost.local.conf");
+    File::put("{$this->sandbox['root']}/shadow", "secret\n");
+    symlink("{$this->sandbox['root']}/shadow", "{$app}/rconfig-vhost.local.conf");
+
+    // The fake runuser refuses, as the kernel would for a file only root can read.
+    $result = runUpdate($this->sandbox, env: ['FAKE_FAIL' => 'runuser -u nobody cat']);
+    $calls = updateCalls($this->sandbox);
+
+    expect(updateOutput($result))->toContain("could not read {$link} as nobody")
+        ->and(firstCall($calls, 'runuser -u nobody cat'))->not->toBeNull()
+        ->and(is_link($link))->toBeTrue()
+        ->and(apacheFolder($this->sandbox))->toBe(['rconfig-vhost.conf']);
+});
+
+test('a dangling link into the app folder is a warning and the upgrade carries on to the final check', function () {
+    $link = linkApacheIntoApp($this->sandbox, 'rconfig-vhost.local.conf');
+    unlink("{$this->sandbox['app']}/rconfig-vhost.local.conf");
+
+    $result = runUpdate($this->sandbox);
+
+    expect(updateOutput($result))->toContain("could not read {$link} as nobody")
+        ->and(firstCall(updateCalls($this->sandbox), 'artisan rconfig:check-worker-user'))->not->toBeNull()
+        ->and(apacheFolder($this->sandbox))->toBe(['rconfig-vhost.conf']);
+});
+
+test('lines that are not in the shipped template are listed for review', function () {
+    $app = $this->sandbox['app'];
+    File::put("{$app}/rconfig-vhost.conf.dist", "<VirtualHost *:80>\nDocumentRoot PWD/public\n</VirtualHost>\n");
+    linkApacheIntoApp($this->sandbox, 'rconfig-vhost.local.conf', "<VirtualHost *:80>\nDocumentRoot {$app}/public\nCustomLog \"|/bin/evil\" combined\n</VirtualHost>\n");
+
+    $output = updateOutput(runUpdate($this->sandbox));
+
+    expect($output)->toContain('are not in the shipped template')
+        ->and($output)->toContain("\nCustomLog \"|/bin/evil\" combined\n")
+        ->and($output)->not->toContain("\nDocumentRoot {$app}/public\n");
+});
+
+test('a rejected Apache config is a warning, and the link is never put back', function () {
+    $link = linkApacheIntoApp($this->sandbox, 'rconfig-vhost.local.conf');
 
     $result = runUpdate($this->sandbox, env: ['FAKE_FAIL' => 'apachectl configtest']);
 
     expectNoUnplannedBinary($result);
     expect($result->successful())->toBeTrue(updateOutput($result))
-        ->and(readlink("{$this->sandbox['apache']}/rconfig-vhost.conf"))->toBe("{$app}/rconfig-vhost.conf")
-        ->and(file_exists("{$app}/rconfig-vhost.local.conf"))->toBeFalse()
-        ->and(File::get("{$app}/rconfig-vhost.conf"))->toBe("ServerName netops.example.org\n")
-        ->and(firstCall(updateCalls($this->sandbox), 'checkout'))->toBeNull()
-        ->and(updateOutput($result))->toContain('so it still links to')
-        ->and(updateOutput($result))->toContain('done. rConfig V8 Core is upgraded.');
+        ->and(is_link($link))->toBeFalse()
+        ->and(updateOutput($result))->toContain('Apache rejects its configuration');
 });
 
-test('the vhost link is left alone when the local copy exists or the link points elsewhere', function (string $case) {
-    $app = $this->sandbox['app'];
-    $link = "{$this->sandbox['apache']}/rconfig-vhost.conf";
-    File::put("{$app}/rconfig-vhost.conf", "ServerName netops.example.org\n");
-    if ($case === 'local copy exists') {
-        File::put("{$app}/rconfig-vhost.local.conf", "ServerName local.example.org\n");
-        symlink("{$app}/rconfig-vhost.conf", $link);
-    } else {
-        File::put("{$this->sandbox['root']}/custom.conf", "ServerName custom.example.org\n");
-        symlink("{$this->sandbox['root']}/custom.conf", $link);
+test('a regular file, or a link that points outside the app folder, is left alone', function (string $case) {
+    $path = "{$this->sandbox['apache']}/rconfig-vhost.conf";
+    $custom = "{$this->sandbox['root']}/custom.conf";
+    File::put($case === 'link' ? $custom : $path, "ServerName custom.example.org\n");
+    if ($case === 'link') {
+        symlink($custom, $path);
     }
-    $before = readlink($link);
 
     $result = runUpdate($this->sandbox);
 
     expect($result->successful())->toBeTrue(updateOutput($result))
-        ->and(readlink($link))->toBe($before)
-        ->and(File::get("{$app}/rconfig-vhost.conf"))->toBe("ServerName netops.example.org\n")
+        ->and(is_link($path))->toBe($case === 'link')
+        ->and(File::get($path))->toBe("ServerName custom.example.org\n")
+        ->and(updateOutput($result))->toContain('nothing to replace')
         ->and(firstCall(updateCalls($this->sandbox), 'apachectl'))->toBeNull()
         ->and(firstCall(updateCalls($this->sandbox), 'checkout'))->toBeNull();
-})->with(['local copy exists', 'link points elsewhere']);
+})->with(['file', 'link']);
 
 test('the Apache security check is downloaded and run with --yes --respect-optout once the app is back up', function () {
     $result = runUpdate($this->sandbox);

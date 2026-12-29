@@ -72,8 +72,8 @@ enum NotificationType: string
             self::SYSTEM_NOTIFICATION_ERROR => 'Alerts when notification system encounters errors',
             self::SYSTEM_HEALTH_CHECK_FAILED => 'Alerts when a system health check (database, Redis, Horizon, disk space, etc.) starts failing',
             self::SYSTEM_HEALTH_CHECK_RECOVERED => 'Notifications when a failing system health check passes again',
-            self::SYSTEM_SECURITY_CHECK_FAILED => 'Alerts when a Security Center check starts failing',
-            self::SYSTEM_SECURITY_CHECK_RECOVERED => 'Notifications when a failing Security Center check passes again',
+            self::SYSTEM_SECURITY_CHECK_FAILED => 'Alerts when a Security Center check starts failing (Admin accounts only)',
+            self::SYSTEM_SECURITY_CHECK_RECOVERED => 'Notifications when a failing Security Center check passes again (Admin accounts only)',
             self::CONFIG_DOWNLOAD_COMPLETED => 'Notifications when manual config downloads complete',
             self::CONFIG_PURGE_COMPLETED => 'Alerts when configuration purge operations finish',
             self::CONFIG_PURGE_FAILED_COMPLETED => 'Notifications when failed config purge operations complete',
@@ -110,6 +110,19 @@ enum NotificationType: string
             self::SYSTEM_HEALTH_CHECK_RECOVERED,
             self::SYSTEM_SECURITY_CHECK_FAILED,
             self::SYSTEM_SECURITY_CHECK_RECOVERED => ['db' => true, 'mail' => true],
+        };
+    }
+
+    /**
+     * Whether only Admin accounts receive this type, whatever a user's own preferences say.
+     */
+    public function isAdminOnly(): bool
+    {
+        return match ($this) {
+            self::SYSTEM_SECURITY_CHECK_FAILED,
+            self::SYSTEM_SECURITY_CHECK_RECOVERED => true,
+
+            default => false,
         };
     }
 

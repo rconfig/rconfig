@@ -1,5 +1,7 @@
 <?php
 
+use App\Enums\NotificationChannel;
+use App\Enums\NotificationType;
 use App\Jobs\RunSecurityChecksJob;
 use App\Models\SecurityCheckRun;
 use App\Models\User;
@@ -25,7 +27,7 @@ beforeEach(function () {
     app(SecurityTaskStatus::class)->releaseRun();
     app()->instance(SecurityCheckRegistry::class, new SecurityCheckRegistry(app(), StubSecurityCheck::classes()));
     app(SecurityReviewSettings::class)->setNotify(true);
-    $this->recipient = User::factory()->create(['get_notifications' => true]);
+    $this->recipient = User::factory()->create(['role' => 'Admin', 'get_notifications' => true]);
 });
 
 afterEach(function () {
@@ -102,6 +104,36 @@ test('one email when a check starts failing, none while it keeps failing, one wh
     expect($mails)->toHaveCount(2)
         ->and($mails->last()->alert->recovered)->toBeTrue()
         ->and($mails->last()->alert->checkLabels())->toBe(['Alpha']);
+});
+
+test('failed and recovered alerts go to Admin accounts only, even when a user has switched them on', function () {
+    $user = User::factory()->create(['role' => 'User', 'get_notifications' => true]);
+    $optedInUser = User::factory()->create(['role' => 'User', 'get_notifications' => true]);
+
+    foreach ([NotificationType::SYSTEM_SECURITY_CHECK_FAILED, NotificationType::SYSTEM_SECURITY_CHECK_RECOVERED] as $type) {
+        foreach (NotificationChannel::cases() as $channel) {
+            $optedInUser->setNotificationPreference($type, $channel, true);
+        }
+    }
+
+    runScheduledSecurityJob();
+    StubSecurityCheck::$results['app.alpha'] = SecurityCheckResult::fail('Alpha fails.');
+    runScheduledSecurityJob();
+    unset(StubSecurityCheck::$results['app.alpha']);
+    runScheduledSecurityJob();
+
+    expect(securityMailsTo($this->recipient))->toHaveCount(2);
+    Notification::assertNothingSentTo($user);
+    Notification::assertNothingSentTo($optedInUser);
+});
+
+test('health check alerts still go to every user who gets notifications', function () {
+    $user = User::factory()->create(['role' => 'User', 'get_notifications' => true]);
+
+    $recipients = User::getNotificationRecipients(NotificationType::SYSTEM_HEALTH_CHECK_FAILED, NotificationChannel::MAIL);
+
+    expect($recipients->contains($user))->toBeTrue()
+        ->and($recipients->contains($this->recipient))->toBeTrue();
 });
 
 test('warnings never alert', function () {
