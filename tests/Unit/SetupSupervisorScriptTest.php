@@ -345,6 +345,46 @@ test('fails before writing anything when the stub has no user line', function ()
         ->and(supervisorDirEntries($this->sandbox['sup']))->toBe([]);
 });
 
+test('refuses a stub that differs from the shipped one and writes nothing', function (Closure $edit, string $message) {
+    $stub = "{$this->sandbox['app']}/horizon_supervisor.ini";
+    $original = File::get($stub);
+    $edited = $edit($original);
+    File::put($stub, $edited);
+
+    $result = runSetupSupervisor($this->sandbox);
+
+    expect($edited)->not->toBe($original)
+        ->and($result->exitCode())->not->toBe(0)
+        ->and($result->errorOutput())->toContain($message)
+        ->and($result->errorOutput())->toContain('nothing was written')
+        ->and(supervisorDirEntries($this->sandbox['sup']))->toBe([])
+        ->and(supervisorDirEntries($this->sandbox['logrotate']))->toBe([]);
+})->with([
+    'extra program with no user' => [fn (string $stub): string => $stub . "\n[program:extra]\ncommand=/bin/true\n", "unexpected section '[program:extra]'"],
+    'extra program with user=0' => [fn (string $stub): string => $stub . "\n[program:extra]\ncommand=/bin/true\nuser=0\n", "unexpected section '[program:extra]'"],
+    'extra program as the web user' => [fn (string $stub): string => $stub . "\n[program:extra]\ncommand=/bin/true\nuser=RCONFIG_WEB_USER\n", "unexpected section '[program:extra]'"],
+    'event listener' => [fn (string $stub): string => $stub . "\n[eventlistener:extra]\ncommand=/bin/true\nevents=TICK_60\n", "unexpected section '[eventlistener:extra]'"],
+    'group' => [fn (string $stub): string => $stub . "\n[group:extra]\nprograms=rconfig-core-horizon\n", "unexpected section '[group:extra]'"],
+    'include' => [fn (string $stub): string => $stub . "\n[include]\nfiles=/tmp/*.ini\n", "unexpected section '[include]'"],
+    'indented section' => [fn (string $stub): string => $stub . "\n  [program:extra]\ncommand=/bin/true\n", "unexpected section '  [program:extra]'"],
+    'section hidden behind a carriage return' => [fn (string $stub): string => $stub . "; note\r[program:extra]\rcommand=/bin/true\n", 'control character'],
+    'expected section twice' => [fn (string $stub): string => $stub . "\n[program:rconfig-core-horizon]\n", 'more than once'],
+    'unknown key' => [fn (string $stub): string => $stub . "\nenvironment=A=\"b\"\n", "unexpected line 'environment="],
+    'key set twice' => [fn (string $stub): string => $stub . "\nautostart=true\n", 'sets autostart more than once'],
+    'missing key' => [fn (string $stub): string => str_replace("stderr_logfile=/dev/null\n", '', $stub), 'has no stderr_logfile=/dev/null line'],
+    'changed stdout_logfile' => [fn (string $stub): string => str_replace('stdout_logfile=/dev/null', 'stdout_logfile=/tmp/extra.log', $stub), "'stdout_logfile=/tmp/extra.log' where 'stdout_logfile=/dev/null' is expected"],
+    'changed command' => [fn (string $stub): string => str_replace('artisan horizon >>', 'artisan other >>', $stub), 'artisan other >>'],
+    'user=root' => [fn (string $stub): string => str_replace('user=RCONFIG_WEB_USER', 'user=root', $stub), "'user=root' where 'user=nobody' is expected"],
+    'user=0' => [fn (string $stub): string => str_replace('user=RCONFIG_WEB_USER', 'user=0', $stub), "'user=0' where 'user=nobody' is expected"],
+]);
+
+test('the stock stub still passes validation', function () {
+    $result = runSetupSupervisor($this->sandbox);
+
+    expect($result->successful())->toBeTrue($result->errorOutput())
+        ->and(supervisorDirEntries($this->sandbox['sup']))->toBe(['rconfig-core-horizon.ini']);
+});
+
 test('a failed run leaves an existing old symlink in place', function () {
     $target = "{$this->sandbox['sup']}/horizon_supervisor.ini";
     symlink("{$this->sandbox['app']}/horizon_supervisor.ini", $target);
@@ -508,7 +548,7 @@ test('fails before writing anything when the stub logs somewhere the logrotate f
     $result = runSetupSupervisor($this->sandbox);
 
     expect($result->exitCode())->not->toBe(0)
-        ->and($result->errorOutput())->toContain('so the logrotate file would rotate the wrong file')
+        ->and($result->errorOutput())->toContain('storage/logs/other.log 2>&1')
         ->and(supervisorDirEntries($this->sandbox['sup']))->toBe([])
         ->and(supervisorDirEntries($this->sandbox['logrotate']))->toBe([]);
 });

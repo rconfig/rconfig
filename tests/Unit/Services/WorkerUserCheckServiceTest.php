@@ -398,6 +398,34 @@ describe('report', function () {
         expect(reportCheck(workerReport(), 'supervisor_config')['message'])->toContain('has no user= line, so Supervisor runs Horizon as root');
     });
 
+    test('the rendered stub with an unsafe change fails', function (Closure $edit, string $message, string $state) {
+        $rendered = str_replace(
+            ['RCONFIG_APP_DIR', 'RCONFIG_WEB_USER'],
+            [$this->appDir, 'apache'],
+            file_get_contents(base_path('horizon_supervisor.ini'))
+        );
+        $edited = $edit($rendered);
+        $this->host->putFile('/etc/supervisord.d/rconfig-core-horizon.ini', $edited);
+
+        $report = workerReport();
+        $check = reportCheck($report, 'supervisor_config');
+
+        expect($edited)->not->toBe($rendered)
+            ->and($check['status'])->toBe(WorkerCheckStatus::Fail)
+            ->and($check['message'])->toContain($message)
+            ->and($report['state'])->toBe($state);
+    })->with([
+        'extra program with no user' => [fn (string $config): string => $config . "\n[program:extra]\ncommand=/bin/true\n", '[program:extra] has no user= line, so Supervisor runs it as root', 'mixed'],
+        'extra program with user=0' => [fn (string $config): string => $config . "\n[program:extra]\ncommand=/bin/true\nuser=0\n", '[program:extra] sets user=0, not apache', 'mixed'],
+        'extra program as the web user' => [fn (string $config): string => $config . "\n[program:extra]\ncommand=/bin/true\nuser=apache\n", 'unexpected section [program:extra]', 'misconfigured'],
+        'event listener' => [fn (string $config): string => $config . "\n[eventlistener:extra]\ncommand=/bin/true\nevents=TICK_60\n", 'unexpected section [eventlistener:extra]', 'mixed'],
+        'include' => [fn (string $config): string => $config . "\n[include]\nfiles=/tmp/*.ini\n", 'unexpected section [include]', 'misconfigured'],
+        'section hidden behind a carriage return' => [fn (string $config): string => $config . "; note\r[program:extra]\rcommand=/bin/true\n", 'unexpected section [program:extra]', 'mixed'],
+        'user line that only continues the line above' => [fn (string $config): string => str_replace("\nuser=apache", "\n  user=apache", $config), 'has no user= line, so Supervisor runs Horizon as root', 'mixed'],
+        'changed stdout_logfile' => [fn (string $config): string => str_replace('stdout_logfile=/dev/null', 'stdout_logfile=/tmp/extra.log', $config), 'sets stdout_logfile=/tmp/extra.log', 'misconfigured'],
+        'no Horizon program' => [fn (string $config): string => str_replace('[program:rconfig-core-horizon]', '[program:other]', $config), 'has no [program:rconfig-core-horizon] section', 'misconfigured'],
+    ]);
+
     test('an old Supervisor file that runs this install fails', function (string $kind) {
         $legacy = '/etc/supervisord.d/horizon_supervisor.ini';
 

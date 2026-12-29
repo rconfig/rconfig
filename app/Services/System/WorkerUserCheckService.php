@@ -329,15 +329,8 @@ class WorkerUserCheckService
             $problems[] = $fileEvidence === ['missing'] ? "{$path} is missing, so Supervisor does not run Horizon for this install." : $problem;
             $evidence = $fileEvidence;
         } else {
-            $problems = $this->ownershipProblems($path);
-            $userProblem = $this->supervisorUserProblem($path, $webUser);
-
-            if ($userProblem !== null) {
-                $problems[] = $userProblem[0];
-                $evidence[] = $userProblem[1];
-            } else {
-                $evidence[] = 'web';
-            }
+            [$contentProblems, $evidence] = $this->supervisorContentProblems($path, $webUser);
+            $problems = [...$this->ownershipProblems($path), ...$contentProblems];
         }
 
         $legacy = $this->legacySupervisorFiles($directory);
@@ -460,31 +453,107 @@ class WorkerUserCheckService
     }
 
     /**
-     * What is wrong with the user= line of this install's program, with the
-     * evidence it gives. Supervisor runs a program with no user= as the user
-     * supervisord runs as, which is root.
+     * What is wrong with the sections of this install's Supervisor config,
+     * with the evidence they give. The file may hold Horizon's program and
+     * nothing else, because supervisord runs whatever is in it as root unless
+     * user= says otherwise. supervisord opens the log files itself, as root,
+     * so they must stay /dev/null.
      *
-     * @return array{0: string, 1: string}|null
+     * @return array{0: list<string>, 1: list<string>}
      */
-    private function supervisorUserProblem(string $path, string $webUser): ?array
+    private function supervisorContentProblems(string $path, string $webUser): array
     {
         $contents = $this->host->readFile($path);
 
         if ($contents === null) {
-            return ["{$path} could not be read.", 'other'];
+            return [["{$path} could not be read."], ['other']];
         }
 
-        if (! preg_match_all('/^\s*user\s*=\s*(\S+)/m', $contents, $matches)) {
-            return ["{$path} has no user= line, so Supervisor runs Horizon as root.", 'root'];
+        $expected = 'program:' . self::SUPERVISOR_PROGRAM;
+        $sections = $this->supervisorSections($contents);
+        $problems = [];
+        $evidence = [];
+
+        if (! isset($sections[$expected])) {
+            $problems[] = "{$path} has no [{$expected}] section, so Supervisor does not run Horizon from it.";
+            $evidence[] = 'other';
         }
 
-        $users = array_values(array_unique($matches[1]));
+        foreach ($sections as $section => $options) {
+            $section = (string) $section;
 
-        if ($users === [$webUser]) {
-            return null;
+            if ($section !== $expected) {
+                $problems[] = "{$path} has an unexpected section [{$section}]. Only [{$expected}] is allowed.";
+            }
+
+            if (preg_match('/^(program|eventlistener|fcgi-program):/', $section) !== 1) {
+                continue;
+            }
+
+            $users = array_values(array_unique($options['user'] ?? []));
+
+            if ($users === []) {
+                $problems[] = $section === $expected
+                    ? "{$path} has no user= line, so Supervisor runs Horizon as root."
+                    : "[{$section}] has no user= line, so Supervisor runs it as root.";
+                $evidence[] = 'root';
+            } elseif ($users !== [$webUser]) {
+                $problems[] = ($section === $expected ? $path : "[{$section}]") . ' sets user=' . implode(', user=', $users) . ", not {$webUser}.";
+                $evidence[] = array_intersect(['root', '0'], $users) !== [] ? 'root' : 'other';
+            } else {
+                $evidence[] = 'web';
+            }
+
+            foreach (['stdout_logfile', 'stderr_logfile'] as $key) {
+                foreach (array_diff($options[$key] ?? [], ['/dev/null']) as $logFile) {
+                    $problems[] = "{$path} sets {$key}={$logFile} in [{$section}], which Supervisor opens as root. It must be /dev/null.";
+                }
+            }
         }
 
-        return ["{$path} sets user=" . implode(', user=', $users) . ", not {$webUser}.", in_array('root', $users, true) ? 'root' : 'other'];
+        return [$problems, array_values(array_unique($evidence))];
+    }
+
+    /**
+     * The sections of a Supervisor config, each with every value its options
+     * are given. Follows Python's configparser, which Supervisor uses: a line
+     * indented deeper than the option above it continues that option, option
+     * names ignore case, = and : both separate, and ; or # starts a comment at
+     * the start of a line or after a space.
+     *
+     * @return array<string, array<string, list<string>>>
+     */
+    private function supervisorSections(string $contents): array
+    {
+        $sections = [];
+        $section = null;
+        $optionIndent = null;
+
+        foreach (preg_split('/\r\n|\r|\n/', $contents) ?: [] as $line) {
+            $line = rtrim(preg_replace('/(^|\s)[;#].*$/', '', $line) ?? $line);
+            $text = ltrim($line);
+
+            if ($text === '') {
+                continue;
+            }
+
+            $indent = strlen($line) - strlen($text);
+
+            if ($optionIndent !== null && $indent > $optionIndent) {
+                continue;
+            }
+
+            if (preg_match('/^\[([^\]]+)\]/', $text, $matches) === 1) {
+                $section = $matches[1];
+                $sections[$section] ??= [];
+                $optionIndent = null;
+            } elseif ($section !== null && preg_match('/^(.*?)\s*[=:]\s*(.*)$/', $text, $matches) === 1) {
+                $sections[$section][strtolower($matches[1])][] = $matches[2];
+                $optionIndent = $indent;
+            }
+        }
+
+        return $sections;
     }
 
     /**

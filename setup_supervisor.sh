@@ -197,6 +197,80 @@ info "Supervisor config folder: ${SUPDIR}"
 
 # --- Render every stub in memory and check it -------------------------------
 
+# The only section and lines a rendered stub may hold. Anything else is
+# refused, so the installed config always matches the shipped stub. Change
+# these together with horizon_supervisor.ini.
+EXPECTED_SECTION="[program:rconfig-core-horizon]"
+EXPECTED_LINES=(
+    "process_name=%(program_name)s"
+    "command=/bin/sh -c 'exec php ${APP_DIR}/artisan horizon >> ${APP_DIR}/storage/logs/horizon.log 2>&1'"
+    "autostart=true"
+    "autorestart=true"
+    "user=${WEB_USER}"
+    "stdout_logfile=/dev/null"
+    "stdout_logfile_maxbytes=0"
+    "stderr_logfile=/dev/null"
+    "stderr_logfile_maxbytes=0"
+    "stopwaitsecs=3600"
+)
+
+# Fails unless the rendered stub $1, with content $2, is exactly the expected
+# section. Only blank lines and whole line comments may be added.
+validate_rendered_stub() {
+    local file="$1.ini" content="$2" line key expected allowed section_seen=0
+    local hint="nothing was written. Hand edited stubs are not supported. Restore the shipped file with: git checkout -- $1.ini"
+    local -A allowed_lines=() seen=()
+
+    # Supervisor also ends a line at a carriage return, which the line by line
+    # check below does not.
+    if [[ "${content//$'\n'/}" == *[[:cntrl:]]* ]]; then
+        fail "${file} contains a control character, ${hint}"
+    fi
+
+    for expected in "${EXPECTED_LINES[@]}"; do
+        allowed_lines["${expected%%=*}"]="${expected}"
+    done
+
+    while IFS= read -r line; do
+        if [[ "${line}" =~ ^\ *([\;#].*)?$ ]]; then
+            continue
+        fi
+
+        if [[ "${line}" =~ ^\ *\[ ]]; then
+            [ "${line}" = "${EXPECTED_SECTION}" ] \
+                || fail "${file} has an unexpected section '${line}', only ${EXPECTED_SECTION} is allowed, ${hint}"
+            [ "${section_seen}" -eq 0 ] \
+                || fail "${file} has ${EXPECTED_SECTION} more than once, ${hint}"
+            section_seen=1
+            continue
+        fi
+
+        [ "${section_seen}" -eq 1 ] \
+            || fail "${file} has a line before ${EXPECTED_SECTION}: '${line}', ${hint}"
+
+        key="${line%%=*}"
+        allowed=""
+        if [ -n "${key}" ]; then
+            allowed="${allowed_lines["${key}"]:-}"
+        fi
+        [ -n "${allowed}" ] \
+            || fail "${file} has an unexpected line '${line}', ${hint}"
+        [ "${line}" = "${allowed}" ] \
+            || fail "${file} has '${line}' where '${allowed}' is expected, ${hint}"
+        [ -z "${seen["${key}"]:-}" ] \
+            || fail "${file} sets ${key} more than once, ${hint}"
+        seen["${key}"]=1
+    done <<<"${content}"
+
+    [ "${section_seen}" -eq 1 ] || fail "${file} has no ${EXPECTED_SECTION} section, ${hint}"
+
+    # Without a user= line supervisord runs the program as itself, which is root.
+    for expected in "${EXPECTED_LINES[@]}"; do
+        [ -n "${seen["${expected%%=*}"]:-}" ] \
+            || fail "${file} has no ${expected} line after rendering, ${hint}"
+    done
+}
+
 declare -A RENDERED
 
 for stub in "${STUBS[@]}"; do
@@ -214,14 +288,7 @@ for stub in "${STUBS[@]}"; do
 ${leftover}"
     fi
 
-    if printf '%s\n' "${content}" | grep -qiE '^[[:space:]]*user[[:space:]]*=[[:space:]]*root[[:space:]]*$'; then
-        fail "${stub}.ini renders with user=root, nothing was written."
-    fi
-
-    # Without a user= line supervisord runs the program as itself, which is root.
-    if ! printf '%s\n' "${content}" | grep -qE "^user=${WEB_USER}\$"; then
-        fail "${stub}.ini has no user=${WEB_USER} line after rendering, nothing was written."
-    fi
+    validate_rendered_stub "${stub}" "${content}"
 
     RENDERED["${stub}"]="${content}"
 done
