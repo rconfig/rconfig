@@ -7,6 +7,7 @@ import NoResults from "@/pages/Shared/Table/NoResults.vue";
 import Pagination from "@/pages/Shared/Table/Pagination.vue";
 import TableLoading from "@/pages/Shared/Table/Loading.vue";
 
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { CircleX, Check, FileX, ClipboardList } from "lucide-vue-next";
 import { ExternalLinkComponent } from "@/pages/Shared/Links";
@@ -19,6 +20,7 @@ import { useRouter } from "vue-router";
 
 const {
 	// state
+	isAdmin,
 	configsSetting,
 	otherSettings,
 	configsSaving,
@@ -63,7 +65,16 @@ function navToRunHistory() {
 </script>
 
 <template>
-	<div class="container max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+	<Alert
+		v-if="!isAdmin"
+		data-testid="data-purge-admin-only"
+	>
+		<AlertTitle>Admin account required</AlertTitle>
+		<AlertDescription>
+			Only Admin accounts can open Data Purge.
+		</AlertDescription>
+	</Alert>
+	<div v-else class="container max-w-7xl mx-auto px-4 sm:px-6 lg:px-8" data-testid="data-purge-panel">
 		<div class="flex flex-col items-center w-full gap-4 w-full">
 			<div class="grid w-full max-w-full items-center gap-1.5">
 				<h3 class="rc-panel-heading">

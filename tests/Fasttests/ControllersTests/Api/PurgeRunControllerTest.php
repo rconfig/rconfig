@@ -6,7 +6,7 @@ use App\Models\User;
 beforeEach(function () {
     $this->beginTransaction();
     PurgeRun::query()->delete();
-    $this->user = User::factory()->create();
+    $this->user = User::factory()->create(['role' => 'Admin']);
     $this->actingAs($this->user);
 });
 
@@ -21,6 +21,18 @@ test('guests cannot read or delete purge runs', function () {
     $this->getJson('/api/settings/purge-run-history')->assertUnauthorized();
     $this->deleteJson("/api/settings/purge-run-history/{$run->id}")->assertUnauthorized();
     $this->postJson('/api/settings/purge-run-history/delete-many', ['ids' => [$run->id]])->assertUnauthorized();
+
+    expect(PurgeRun::count())->toBe(1);
+});
+
+test('users without the Admin role cannot read or delete purge runs', function () {
+    $this->actingAs(User::factory()->create(['role' => 'User']));
+    $run = PurgeRun::factory()->create();
+
+    $this->getJson('/api/settings/purge-run-history')->assertForbidden();
+    $this->getJson("/api/settings/purge-run-history/{$run->id}")->assertForbidden();
+    $this->deleteJson("/api/settings/purge-run-history/{$run->id}")->assertForbidden();
+    $this->postJson('/api/settings/purge-run-history/delete-many', ['ids' => [$run->id]])->assertForbidden();
 
     expect(PurgeRun::count())->toBe(1);
 });

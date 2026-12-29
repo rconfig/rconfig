@@ -35,7 +35,7 @@ const settingsResponse = () => ({
 	},
 });
 
-async function mountPanel() {
+async function mountPanel(userRole = "Admin") {
 	let panel: any;
 	const wrapper = mount(
 		defineComponent({
@@ -44,7 +44,7 @@ async function mountPanel() {
 				return () => h("div");
 			},
 		}),
-		{ global: { provide: { formatters: {} } } },
+		{ global: { provide: { formatters: {} }, config: { globalProperties: { $userRole: userRole } as any } } },
 	);
 	await flushPromises();
 	return { panel, wrapper };
@@ -62,6 +62,12 @@ describe("useDataPurgePanel", () => {
 
 	afterEach(() => {
 		vi.useRealTimers();
+	});
+
+	it("requests nothing for an account that is not an Admin", async () => {
+		await mountPanel("User");
+
+		expect(get).not.toHaveBeenCalled();
 	});
 
 	it("splits the configs setting from the general table and reads options in either form", async () => {

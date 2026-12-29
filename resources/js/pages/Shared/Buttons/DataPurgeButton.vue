@@ -1,7 +1,10 @@
 <script setup>
+import { useIsAdmin } from "@/composables/useIsAdmin";
 import { useRouter } from "vue-router";
 
 const router = useRouter();
+/** The Data Purge page is Admin only, so other accounts get no link to it. */
+const isAdmin = useIsAdmin();
 const props = defineProps({
 	srcName: {
 		type: String,
@@ -22,6 +25,7 @@ function dataPurgeRoute(src) {
 
 <template>
 	<Button
+		v-if="isAdmin"
 		variant="outline"
 		size="sm"
 		class="group ml-2 hidden lg:inline-flex"

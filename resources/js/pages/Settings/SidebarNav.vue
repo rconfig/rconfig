@@ -138,11 +138,15 @@ const sections = computed(() => [
         href: "/settings/import-export",
         icon: ArrowDownUp,
       },
-      {
-        title: "Data Purge",
-        href: "/settings/data-purge",
-        icon: Trash2,
-      },
+      ...(isAdmin.value
+        ? [
+            {
+              title: "Data Purge",
+              href: "/settings/data-purge",
+              icon: Trash2,
+            },
+          ]
+        : []),
     ],
   },
   {

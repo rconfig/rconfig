@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The system log viewer is now limited to Admin accounts.
 - Exporting the users table is now limited to Admin accounts, and user data no longer includes SSO tokens.
 - Security Center, its alerts and the export of its results are now limited to Admin accounts.
+- Data Purge settings and run history are now limited to Admin accounts.
 - `setup_supervisor.sh` and `update.sh` now refuse a hand-edited `horizon_supervisor.ini`, and `rconfig:check-worker-user` flags unexpected Supervisor sections.
 
 ### Changed
