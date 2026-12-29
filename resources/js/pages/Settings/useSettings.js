@@ -1,6 +1,7 @@
 import axios from "axios";
 import { ref, computed, onMounted, watch } from "vue";
 import { useToaster } from "@/composables/useToaster"; // Import the composable
+import { useIsAdmin } from "@/composables/useIsAdmin";
 import SystemSettingsPanel from "@/pages/Settings/Panels/SystemSettingsPanel.vue";
 import CredentialsPanel from "@/pages/Settings/Panels/CredentialsPanel.vue";
 import SecurityReviewPanel from "@/pages/Settings/Panels/SecurityReview/SecurityReviewPanel.vue";
@@ -17,7 +18,17 @@ import UpdatePanel from "@/pages/Settings/Panels/UpdatePanel.vue";
 import RestApiPanel from "@/pages/Settings/Panels/RestApiPanel.vue";
 import { useRoute } from "vue-router"; // Import the useRoute from Vue Router
 
+/** Panes that only show an "Admin account required" notice to other accounts. */
+const adminOnlyPanes = [
+  "/settings/system",
+  "/settings/security",
+  "/settings/data-purge",
+  "/settings/data-purge/run-history",
+  "/settings/scheduled-tasks",
+];
+
 export function useSettings() {
+  const isAdmin = useIsAdmin();
   const settingsActivePane = ref(null);
   const route = useRoute();
   const path = ref(route.path);
@@ -75,10 +86,10 @@ export function useSettings() {
     // if the path is not specific, load the users last active pane
     const LastUserActivePane = localStorage.getItem("settingsActivePane");
 
-    if (LastUserActivePane) {
-      settingsActivePane.value = LastUserActivePane;
+    if (!isAdmin.value && (!LastUserActivePane || adminOnlyPanes.includes(LastUserActivePane))) {
+      settingsActivePane.value = "/settings/about";
     } else {
-      settingsActivePane.value = "/settings/system";
+      settingsActivePane.value = LastUserActivePane || "/settings/system";
     }
   }
 

@@ -15,6 +15,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { eventBus } from "@/composables/eventBus";
 import { onMounted, onUnmounted, computed } from "vue";
+import { useIsAdmin } from "@/composables/useIsAdmin";
 import { useCommands } from "@/pages/Inventory/Commands/useCommands";
 import { useRowSelection } from "@/composables/useRowSelection";
 
@@ -48,6 +49,7 @@ const {
 	handleUpdateBulkCommands,
 } = useCommands();
 
+const isAdmin = useIsAdmin();
 const { selectedRows, selectAll, toggleSelectAll, toggleSelectRow } = useRowSelection(commands);
 
 onMounted(() => {
@@ -89,6 +91,7 @@ const selectedRecords = computed(() => {
 
 			<div class="flex items-center justify-end">
 				<Button
+					v-if="isAdmin"
 					class="px-2 py-1 mr-2 text-sm hover:animate-pulse flex items-center"
 					size="sm"
 					variant="outline"

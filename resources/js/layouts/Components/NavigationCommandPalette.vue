@@ -6,9 +6,11 @@ import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Navigation, ExternalLink, Search } from "lucide-vue-next";
 import { ref, onMounted, onUnmounted, computed } from "vue";
 import { useComponentTranslations } from "@/composables/useComponentTranslations";
+import { useIsAdmin } from "@/composables/useIsAdmin";
 import { useRouter } from "vue-router";
 
 const router = useRouter();
+const isAdmin = useIsAdmin();
 const { t } = useComponentTranslations(NavigationSideI18n);
 
 const props = defineProps({
@@ -71,13 +73,17 @@ const navigationItems = computed(() => [
 		route: "/commands",
 		group: "Inventory",
 	},
-	{
-		id: "command-compare-options",
-		label: t("commandcompareoptions"),
-		icon: "config-compare",
-		route: "/command-compare-options",
-		group: "Inventory",
-	},
+	...(isAdmin.value
+		? [
+			{
+				id: "command-compare-options",
+				label: t("commandcompareoptions"),
+				icon: "config-compare",
+				route: "/command-compare-options",
+				group: "Inventory",
+			},
+		]
+		: []),
 	{
 		id: "templates",
 		label: t("templates"),

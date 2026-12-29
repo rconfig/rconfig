@@ -82,11 +82,15 @@ const sections = computed(() => [
     heading: "System Management",
     openState: systemManagementIsOpen,
     items: [
-      {
-        title: "System",
-        href: "/settings/system",
-        icon: Settings,
-      },
+      ...(isAdmin.value
+        ? [
+            {
+              title: "System",
+              href: "/settings/system",
+              icon: Settings,
+            },
+          ]
+        : []),
       {
         title: "Update",
         href: "/settings/update",
@@ -163,11 +167,15 @@ const sections = computed(() => [
         href: "/settings/logs",
         icon: FileText,
       },
-      {
-        title: "Scheduled Tasks",
-        href: "/settings/scheduled-tasks",
-        icon: FileCode2,
-      },
+      ...(isAdmin.value
+        ? [
+            {
+              title: "Scheduled Tasks",
+              href: "/settings/scheduled-tasks",
+              icon: FileCode2,
+            },
+          ]
+        : []),
     ],
   },
   {

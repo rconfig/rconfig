@@ -115,8 +115,11 @@ test('it can export a table', function () {
 test('a standard user is not offered the admin only tables but keeps every other table', function () {
     $tables = $this->get('/api/settings/export/list-tables')->assertOk()->json('data.tables');
 
-    expect($tables)->toBeList()->not->toContain('users')->not->toContain('security_check_runs');
-    expect($tables)->toEqualCanonicalizing(array_values(array_diff(ExportController::exportableTables(), ['users', 'security_check_runs'])));
+    $adminOnly = ['users', 'security_check_runs', 'settings', 'settings_purge', 'purge_runs'];
+
+    expect($tables)->toBeList()
+        ->and(array_intersect($tables, $adminOnly))->toBe([])
+        ->and($tables)->toEqualCanonicalizing(array_values(array_diff(ExportController::exportableTables(), $adminOnly)));
 });
 
 test('a standard user cannot export the users table', function () {
@@ -137,6 +140,16 @@ test('only an admin can export the security check runs table', function () {
     $this->get('/api/settings/export/get-table/security_check_runs')->assertOk();
     Storage::disk('rconfig_exports')->assertExists('security_check_runs.csv');
 });
+
+test('only an admin can export the settings and purge tables', function (string $table) {
+    $this->get('/api/settings/export/get-table/' . $table)->assertForbidden();
+    expect(Storage::disk('rconfig_exports')->allFiles())->toBe([]);
+
+    $this->actingAs(User::factory()->create(['role' => 'Admin']));
+
+    $this->get('/api/settings/export/get-table/' . $table)->assertOk();
+    Storage::disk('rconfig_exports')->assertExists($table . '.csv');
+})->with(['settings', 'settings_purge', 'purge_runs']);
 
 test('a standard user can still export other tables', function () {
     $this->get('/api/settings/export/get-table/vendors')->assertOk();

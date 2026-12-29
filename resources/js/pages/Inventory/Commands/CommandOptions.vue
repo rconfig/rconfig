@@ -11,6 +11,8 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { useIsAdmin } from "@/composables/useIsAdmin";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ref, onMounted, onUnmounted, computed, inject } from "vue";
 import { useRouter } from "vue-router";
@@ -23,6 +25,8 @@ const props = defineProps({
 });
 
 let meditor = null;
+/** Admin only. The server enforces this; here we avoid requests that would return 403. */
+const isAdmin = useIsAdmin();
 const emit = defineEmits(["save", "close"]);
 const rconfigDocsUrl = inject("rconfigDocsUrl");
 
@@ -73,6 +77,10 @@ const editorMounted = ref(false);
 
 // Lifecycle Hooks
 onMounted(() => {
+	if (!isAdmin.value) {
+		return;
+	}
+
 	initializeToggleStates();
 
 	setTimeout(() => {
@@ -119,7 +127,16 @@ const showDocsPage = () => {
 </script>
 
 <template>
-	<div>
+	<Alert
+		v-if="!isAdmin"
+		data-testid="compare-options-admin-only"
+	>
+		<AlertTitle>Admin account required</AlertTitle>
+		<AlertDescription>
+			Only Admin accounts can change the compare options.
+		</AlertDescription>
+	</Alert>
+	<div v-else>
 		<ResizablePanelGroup direction="horizontal">
 			<ResizablePanel
 				ref="panelElement44"

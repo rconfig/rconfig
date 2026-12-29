@@ -14,7 +14,7 @@ class AppDebugCheck extends AbstractSecurityCheck
     protected SecurityCheckGroup $group = SecurityCheckGroup::App;
     protected string $title = 'Debug mode is off';
     protected SecuritySeverity $severity = SecuritySeverity::Critical;
-    protected string $rationale = 'With APP_DEBUG on, error pages show stack traces, file paths, environment values and database details to whoever triggered them, including people who are not signed in.';
+    protected string $rationale = 'With APP_DEBUG on, error pages show stack traces, source code, file paths and database details to whoever triggered them, including people who are not signed in.';
     protected array $references = ['NIST SI-11', 'OWASP ASVS V14.3', 'NIS2 21(2)(e)'];
 
     public function run(SecurityContext $context): SecurityCheckResult
@@ -28,6 +28,6 @@ class AppDebugCheck extends AbstractSecurityCheck
 
     public function fixGuide(): string
     {
-        return 'Turn debugging off under Settings > Logging & Debugging, or set APP_DEBUG=false in .env, then ' . lcfirst($this->artisan('config:cache'));
+        return 'Set APP_DEBUG=false in .env, then ' . lcfirst($this->artisan('config:cache'));
     }
 }

@@ -59,13 +59,16 @@ class ExportController extends Controller
     ];
 
     /**
-     * Tables whose data is Admin only in the UI and API (user administration, Security Center), so their exports are too.
+     * Tables whose data is Admin only in the UI and API (user administration, Security Center, system settings, Data Purge), so their exports are too.
      *
      * @var array<int, string>
      */
     public const ADMIN_ONLY_TABLES = [
         'users',
         'security_check_runs',
+        'settings',
+        'settings_purge',
+        'purge_runs',
     ];
 
     /**

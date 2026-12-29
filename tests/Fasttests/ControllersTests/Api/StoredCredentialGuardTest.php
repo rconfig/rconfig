@@ -302,7 +302,8 @@ test('changing the default credentials does not change what a device sends', fun
     $setting = Setting::first() ?? Setting::factory()->create();
     $before = [deviceRow($this->ownLogin), deviceRow($this->usingSet)];
 
-    $this->patchJson('/api/settings/defaultcred/' . $setting->id, ['defaultDeviceUsername' => 'other', 'defaultDevicePassword' => 'other', 'defaultEnablePassword' => 'other']);
+    $this->actingAs(User::factory()->create(['role' => 'Admin']));
+    $this->patchJson('/api/settings/defaultcred/' . $setting->id, ['defaultDeviceUsername' => 'other', 'defaultDevicePassword' => 'other', 'defaultEnablePassword' => 'other'])->assertOk();
 
     expect([deviceRow($this->ownLogin), deviceRow($this->usingSet)])->toBe($before);
 });

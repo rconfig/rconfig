@@ -51,10 +51,8 @@ dataset('settings read endpoints', [
     'debug' => ['/api/settings/debug/1'],
 ]);
 
-dataset('roles', ['User', 'Admin']);
-
-test('settings endpoints never return a stored secret', function (string $endpoint, string $role) {
-    $this->actingAs(User::factory()->create(['role' => $role]));
+test('settings endpoints never return a stored secret', function (string $endpoint) {
+    $this->actingAs(User::factory()->create(['role' => 'Admin']));
 
     $response = $this->getJson($endpoint)->assertSuccessful();
 
@@ -66,7 +64,7 @@ test('settings endpoints never return a stored secret', function (string $endpoi
     expect($body)->not->toContain(STORED_MAIL_PASSWORD)
         ->and($body)->not->toContain(STORED_DEVICE_PASSWORD)
         ->and($body)->not->toContain(STORED_ENABLE_PASSWORD);
-})->with('settings read endpoints')->with('roles');
+})->with('settings read endpoints');
 
 test('the email settings report whether a password is stored', function () {
     $this->actingAs(User::factory()->create(['role' => 'Admin']));

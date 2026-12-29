@@ -7,6 +7,7 @@ import { GitCompare, ChevronDown, HelpCircle, Cog, FileX } from "lucide-vue-next
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { ref, onMounted, onUnmounted } from "vue";
+import { useIsAdmin } from "@/composables/useIsAdmin";
 import { useCopy } from "@/composables/useCopy";
 import { useToaster } from "@/composables/useToaster";
 import ConfigCompareResults from "@/pages/Configs/ConfigCompare/ConfigCompareResults.vue";
@@ -21,6 +22,7 @@ const props = defineProps({
 const emit = defineEmits(["backToConfig"]);
 const { copyItem, activeCopyIcon } = useCopy();
 const { toastError } = useToaster();
+const isAdmin = useIsAdmin();
 
 // State
 const isLoading = ref(true);
@@ -434,7 +436,10 @@ function showSideBySideView() {
 											v-if="showExclusionRules"
 											class="p-4"
 										>
-											<div class="flex items-center justify-end mb-3">
+											<div
+												v-if="isAdmin"
+												class="flex items-center justify-end mb-3"
+											>
 												<Button
 													as-child
 													variant="outline"

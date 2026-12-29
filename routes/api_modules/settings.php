@@ -3,27 +3,28 @@
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('settings')->group(function () {
-    Route::resource('/settings', 'SettingBannerController')->only(['show']);
-    Route::resource('/banner', 'SettingBannerController')->only(['show', 'update']);
-    Route::resource('/timezone', 'SettingTimezoneController')->only(['show', 'update']);
-    /* Changing the mail server is Admin only: it carries every mail rConfig sends, password resets included. */
-    Route::resource('/email', 'SettingEmailController')->only(['show', 'update'])
-        ->middlewareFor('update', 'admin');
+    /* INSTALL WIDE SETTINGS. Admin only: they apply to every account, and some are written to .env. */
+    Route::middleware('admin')->group(function () {
+        Route::resource('/settings', 'SettingBannerController')->only(['show']);
+        Route::resource('/banner', 'SettingBannerController')->only(['show', 'update']);
+        Route::resource('/timezone', 'SettingTimezoneController')->only(['show', 'update']);
+        Route::get('/get-timezone-list', 'SettingTimezoneController@getTimezoneList');
+        Route::resource('/email', 'SettingEmailController')->only(['show', 'update']);
+        Route::get('/test-email', 'SettingEmailController@TestMail');
+        Route::get('/test-notification', 'SettingEmailController@TestMailNotifications');
+        Route::resource('/defaultcred', 'SettingDeviceCredController')->only(['show', 'update']);
+        Route::resource('/debug', 'SettingDebugController')->only(['show', 'update']);
+        Route::get('/socialite-status', 'SettingSSOController@show');
+        Route::get('/schedule/list', 'ScheduleController@list');
+    });
+
+    /* DEVICE CREDENTIAL SETS. Open to every account: they are part of adding and editing devices. */
     Route::post('/credentials/delete-many', 'DeviceCredentialsController@deleteMany');
-    Route::resource('/defaultcred', 'SettingDeviceCredController')->only(['show', 'update']);
     Route::resource('/credentials', 'DeviceCredentialsController');
-    Route::resource('/debug', 'SettingDebugController')->only(['show', 'update']);
-    Route::get('/socialite-status', 'SettingSSOController@show');
 
     /* REST API TOKENS. Admin only: every token has full Admin rights on the external API. */
     Route::resource('/rest-api-token', 'SettingRestApiTokenController')->only(['index', 'store', 'destroy'])
         ->middleware('admin');
-
-    /* SETTINGS SPECIFIC ROUTES */
-    Route::get('/get-timezone-list', 'SettingTimezoneController@getTimezoneList');
-    Route::get('/test-email', 'SettingEmailController@TestMail')->middleware('admin');
-    Route::get('/test-notification', 'SettingEmailController@TestMailNotifications')->middleware('admin');
-    Route::get('/schedule/list', 'ScheduleController@list');
 
     /* SECURITY CENTER. Admin only: the report covers accounts and API tokens, which only Admins manage. */
     Route::middleware('admin')->group(function () {
@@ -33,10 +34,12 @@ Route::prefix('settings')->group(function () {
         Route::put('/security-review/notify', 'SecurityReviewController@updateNotify');
     });
 
-    /* CONFIG COMPARE OPTIONS */
-    Route::get('/compare-options', 'CompareOptionsController@index');
-    Route::get('/compare-options/default-template', 'CompareOptionsController@getDefaultTemplate');
-    Route::patch('/compare-options/{id}', 'CompareOptionsController@update');
+    /* CONFIG COMPARE OPTIONS. Admin only: they change what every account sees in a comparison. */
+    Route::middleware('admin')->group(function () {
+        Route::get('/compare-options', 'CompareOptionsController@index');
+        Route::get('/compare-options/default-template', 'CompareOptionsController@getDefaultTemplate');
+        Route::patch('/compare-options/{id}', 'CompareOptionsController@update');
+    });
 
     /* DATA PURGE. Admin only: retention applies to the whole install and the purge runs unattended. */
     Route::middleware('admin')->group(function () {

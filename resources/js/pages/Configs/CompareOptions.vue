@@ -11,11 +11,15 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { useIsAdmin } from "@/composables/useIsAdmin";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ref, onMounted, onUnmounted, inject } from "vue";
 
 let meditor = null;
+/** Admin only. The server enforces this; here we avoid requests that would return 403. */
+const isAdmin = useIsAdmin();
 const rconfigDocsUrl = inject("rconfigDocsUrl");
 
 const {
@@ -54,6 +58,10 @@ const toggleStateMultiple = ref([]);
 const editorMounted = ref(false);
 
 onMounted(() => {
+	if (!isAdmin.value) {
+		return;
+	}
+
 	initializeToggleStates();
 
 	setTimeout(() => {
@@ -103,7 +111,17 @@ const showDocsPage = () => {
 </script>
 
 <template>
+	<Alert
+		v-if="!isAdmin"
+		data-testid="compare-options-admin-only"
+	>
+		<AlertTitle>Admin account required</AlertTitle>
+		<AlertDescription>
+			Only Admin accounts can change the compare options.
+		</AlertDescription>
+	</Alert>
 	<div
+		v-else
 		class="w-screen h-[calc(100vh-72px)] border"
 		style="display: flex; flex-direction: column; border-radius: 16px; margin: 4px 8px 8px; max-width: calc(100% - 16px); overflow: hidden;"
 	>
