@@ -46,7 +46,7 @@ class RedisAuthCheck extends Check
         }
 
         return $result
-            ->failed('Redis has no password set. Run: php artisan rconfig:redis-secure')
+            ->failed('Redis has no password set. Run: ' . rconfig_artisan_as_web_user('rconfig:redis-secure'))
             ->shortSummary('unauthenticated');
     }
 }

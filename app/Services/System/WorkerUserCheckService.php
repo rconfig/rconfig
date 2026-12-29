@@ -9,8 +9,9 @@ use Illuminate\Support\Facades\Cache;
 /**
  * Checks that this install runs nothing as root: Horizon, the scheduler cron
  * file, root's cron table and the Supervisor config, and that the web user
- * cannot change the Apache config root loads. rconfig:check-worker-user and the WorkerPrivilegeCheck dashboard check both read report(), so they
- * never disagree. Add a new check here, never in either caller.
+ * cannot change the Apache config root loads or the application code.
+ * rconfig:check-worker-user and the WorkerPrivilegeCheck dashboard check both
+ * read report(), so they never disagree. Add a new check here, never in either caller.
  *
  * Only things that belong to this app folder count, so rConfig PRO's Horizon,
  * cron line or Supervisor file on a shared box is never mistaken for Core's.
@@ -44,6 +45,17 @@ class WorkerUserCheckService
      * apacheConfigDirectory().
      */
     private const APACHE_VHOST_NAME = 'rconfig-vhost.conf';
+
+    /**
+     * The only paths in the app folder the web user may change. Keep in step
+     * with setup_permissions.sh.
+     */
+    private const WEB_WRITABLE_PATHS = ['storage', 'bootstrap/cache', '.env'];
+
+    /**
+     * How many wrongly owned paths to name before the check stops looking.
+     */
+    private const CODE_OWNERSHIP_EXAMPLES = 5;
 
     public function __construct(private readonly HostFilesystem $host) {}
 
@@ -132,6 +144,7 @@ class WorkerUserCheckService
             $this->rootCrontabCheck($isRoot),
             $this->supervisorConfigCheck($webUser),
             $this->apacheConfigCheck(),
+            $this->codeOwnershipCheck($webUser),
         ];
 
         [$state, $summary] = $this->overallState($checks);
@@ -273,7 +286,7 @@ class WorkerUserCheckService
             }
 
             return $this->check('root_crontab', $label, WorkerCheckStatus::Skipped,
-                "Not running as root, so root's cron table was not read. Run this check with sudo to include it.",
+                "Not running as root, so root's cron table was not read. sudo ./setup_cron.sh removes any old rConfig line from it.",
                 ['read' => false], []);
         }
 
@@ -399,6 +412,106 @@ class WorkerUserCheckService
         return $problems === []
             ? $this->check('apache_config', $label, WorkerCheckStatus::Ok, "No Apache config in {$directory} comes from the app folder.", ['directory' => $directory], [])
             : $this->check('apache_config', $label, WorkerCheckStatus::Fail, implode(' ', $problems), ['directory' => $directory], []);
+    }
+
+    /**
+     * Root runs the scripts in this app folder, so the web user must not be
+     * able to change the code. A folder above it that the web user can change
+     * is a warning only: the whole app folder could be swapped, but that folder
+     * is not Core's to fix.
+     *
+     * @return array{key: string, label: string, status: WorkerCheckStatus, message: string, details: array<string, mixed>, evidence: list<string>}
+     */
+    private function codeOwnershipCheck(string $webUser): array
+    {
+        $label = 'Application files';
+        $root = base_path();
+
+        if ($this->host->linkStat($root) === null) {
+            return $this->check('code_ownership', $label, WorkerCheckStatus::Warn,
+                "{$root} could not be read, so its file owners were not checked.", [], []);
+        }
+
+        $writable = $this->writableCode($root, $webUser);
+
+        if ($writable !== []) {
+            $more = count($writable) === self::CODE_OWNERSHIP_EXAMPLES ? ' There may be more.' : '';
+
+            return $this->check('code_ownership', $label, WorkerCheckStatus::Fail,
+                "{$webUser} can change application files that must belong to root: " . implode(', ', $writable) . ".{$more}",
+                ['paths' => $writable], []);
+        }
+
+        $parents = [];
+
+        for ($parent = dirname($root); $parent !== dirname($parent); $parent = dirname($parent)) {
+            if ($this->canBeChangedBy($this->host->linkStat($parent), $webUser)) {
+                $parents[] = $parent;
+            }
+        }
+
+        if ($parents !== []) {
+            return $this->check('code_ownership', $label, WorkerCheckStatus::Warn,
+                "The application files belong to root, but {$webUser} can change " . implode(', ', $parents)
+                . ', and so could replace the whole folder. Give it to root if nothing else on this server needs it.',
+                ['paths' => $parents], []);
+        }
+
+        return $this->check('code_ownership', $label, WorkerCheckStatus::Ok,
+            "{$webUser} can only change " . implode(', ', self::WEB_WRITABLE_PATHS) . " in {$root}.", [], []);
+    }
+
+    /**
+     * Paths in the app folder the web user can change and should not, up to
+     * CODE_OWNERSHIP_EXAMPLES. Symlinks are never followed.
+     *
+     * @return list<string>
+     */
+    private function writableCode(string $root, string $webUser): array
+    {
+        $allowed = array_map(fn (string $path): string => "{$root}/{$path}", self::WEB_WRITABLE_PATHS);
+        $found = [];
+        $paths = [$root];
+
+        // $paths grows as folders are read, so the top level is checked first.
+        for ($index = 0; isset($paths[$index]) && count($found) < self::CODE_OWNERSHIP_EXAMPLES; $index++) {
+            $path = $paths[$index];
+            $stat = $this->host->linkStat($path);
+
+            if ($this->canBeChangedBy($stat, $webUser)) {
+                $found[] = $path;
+            }
+
+            if (($stat['type'] ?? null) === 'dir') {
+                array_push($paths, ...array_diff($this->host->listDirectory($path), $allowed));
+            }
+        }
+
+        return $found;
+    }
+
+    /**
+     * Whether the user owns a path, or it is writable by everyone or by a
+     * group other than root's. A symlink's own mode means nothing, and a
+     * sticky folder only lets a user replace their own files.
+     *
+     * @param  array{uid: int, gid: int, mode: int, type: string}|null  $stat
+     */
+    private function canBeChangedBy(?array $stat, string $user): bool
+    {
+        if ($stat === null) {
+            return false;
+        }
+
+        if ($stat['uid'] !== 0 && $this->host->userName($stat['uid']) === $user) {
+            return true;
+        }
+
+        if ($stat['type'] === 'link' || ($stat['mode'] & 01000) !== 0) {
+            return false;
+        }
+
+        return ($stat['mode'] & 0002) !== 0 || (($stat['mode'] & 0020) !== 0 && $stat['gid'] !== 0);
     }
 
     private function apacheConfigDirectory(): ?string

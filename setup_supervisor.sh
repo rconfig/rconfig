@@ -25,7 +25,8 @@
 #                           file into this folder. Without it, test mode writes
 #                           no logrotate file. Ignored outside test mode, which
 #                           always uses /etc/logrotate.d.
-#   RCONFIG_PHP             PHP binary used to run artisan. Defaults to php.
+#   RCONFIG_TEST_WEB_USER   web user to use in place of the one for the OS.
+#                           Ignored outside test mode.
 #   RCONFIG_OS_RELEASE      os-release file to detect the OS from. Defaults to
 #                           /etc/os-release.
 #   RCONFIG_SUPERVISOR_DEFER_START
@@ -42,7 +43,6 @@ set -euo pipefail
 
 APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 STUBS=(horizon_supervisor)
-PHP_BIN="${RCONFIG_PHP:-php}"
 
 # Stub name to the file name it is written under. CORE uses its own name
 # because rConfig PRO writes horizon_supervisor.ini into the same folder, and
@@ -91,12 +91,14 @@ done
 
 case "${OS_FAMILY}" in
     rhel)
+        WEB_USER=apache
         OS_SUPDIR=/etc/supervisord.d
         OS_EXT=ini
         SUPERVISOR_SERVICE=supervisord
         SUPERVISOR_INSTALL="Install it from EPEL (dnf install epel-release, or on RHEL the epel-release RPM from dl.fedoraproject.org), then: dnf install supervisor"
         ;;
     debian)
+        WEB_USER=www-data
         OS_SUPDIR=/etc/supervisor/conf.d
         OS_EXT=conf
         SUPERVISOR_SERVICE=supervisor
@@ -161,16 +163,16 @@ fi
 
 # --- Detect and validate the web user ---------------------------------------
 
-# rconfig_web_user() is the single source of truth, so the shell side asks
-# artisan rather than keeping its own copy of the detection logic. The last
-# line is taken in case PHP prints a notice first.
-if ! WEB_USER_OUTPUT="$("${PHP_BIN}" "${APP_DIR}/artisan" rconfig:web-user)"; then
-    fail "could not detect the web user: '${PHP_BIN} ${APP_DIR}/artisan rconfig:web-user' failed. Run composer install first."
+# Worked out from the OS, never by running artisan: this script runs as root,
+# and root must not run PHP from a folder the web user can change. It gives the
+# same answer as rconfig_web_user() in app/Http/Helpers.php, and a test keeps
+# the two in step.
+if [ "${TEST_MODE}" -eq 1 ] && [ -n "${RCONFIG_TEST_WEB_USER:-}" ]; then
+    WEB_USER="${RCONFIG_TEST_WEB_USER}"
 fi
-WEB_USER="$(printf '%s\n' "${WEB_USER_OUTPUT}" | tail -n 1 | tr -d '[:space:]')"
 
 if [[ ! "${WEB_USER}" =~ ^[a-z_][a-z0-9_-]*$ ]]; then
-    fail "artisan rconfig:web-user returned '${WEB_USER}', which is not a valid user name."
+    fail "'${WEB_USER}' is not a valid user name."
 fi
 
 if ! PASSWD_ENTRY="$(getent passwd "${WEB_USER}")"; then

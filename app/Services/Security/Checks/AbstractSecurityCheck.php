@@ -67,11 +67,11 @@ abstract class AbstractSecurityCheck implements SecurityCheck
     }
 
     /**
-     * "Run: cd <app> && php artisan <command>" for fix lines.
+     * "Run: ..." for fix lines, see artisanCommand().
      */
-    protected function artisan(string $command, bool $sudo = false): string
+    protected function artisan(string $command): string
     {
-        return 'Run: ' . $this->artisanCommand($command, $sudo);
+        return 'Run: ' . $this->artisanCommand($command);
     }
 
     /**
@@ -83,11 +83,11 @@ abstract class AbstractSecurityCheck implements SecurityCheck
     }
 
     /**
-     * "cd <app> && [sudo] php artisan <command>".
+     * "cd <app> && sudo -u <web user> php artisan <command>", because root must never run artisan on a server.
      */
-    protected function artisanCommand(string $command, bool $sudo = false): string
+    protected function artisanCommand(string $command): string
     {
-        return 'cd ' . rconfig_appdir_path() . ' && ' . ($sudo ? 'sudo ' : '') . 'php artisan ' . $command;
+        return rconfig_artisan_as_web_user($command);
     }
 
     /**

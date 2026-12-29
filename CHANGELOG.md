@@ -15,6 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Exporting the users table is now limited to Admin accounts, and user data no longer includes SSO tokens.
 - Security Center, its alerts and the export of its results are now limited to Admin accounts.
 - Data Purge settings and run history are now limited to Admin accounts.
+- `update.sh`, `setup_supervisor.sh` and `setup_cron.sh` no longer run PHP application code or Composer as root.
+- Root now owns the application files, and the web user owns only `storage`, `bootstrap/cache` and `.env`.
+- `rconfig:check-worker-user` now also checks the ownership of the application files.
+- `rconfig:ssl-self-signed` is replaced by `sudo ./setup_ssl.sh`, which takes the same options.
+- New installs use `setup_vendor.sh` for Composer, and `v8core:install` must run as the web user.
+- `rconfig:setup-cron` no longer writes the cron file; run `sudo ./setup_cron.sh`.
 - `setup_supervisor.sh` and `update.sh` now refuse a hand-edited `horizon_supervisor.ini`, and `rconfig:check-worker-user` flags unexpected Supervisor sections.
 
 ### Changed

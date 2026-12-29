@@ -47,25 +47,24 @@ beforeEach(function () {
 });
 
 test('the installer runs the worker user check last and succeeds when it passes', function () {
-    $this->fakeHealthyWorkerBox(isRoot: true);
+    $this->fakeHealthyWorkerBox();
 
     $this->artisan('v8core:install')
-        ->expectsConfirmation('Install the scheduler cron file (/etc/cron.d/rconfig-core)?', 'yes')
         ->expectsConfirmation('All done! Would you like to show some love by starring the rConfig v8 Core repo on GitHub?', 'no')
         ->expectsOutputToContain('Checking that nothing runs as root')
         ->expectsOutputToContain('Overall: All good')
         ->doesntExpectOutputToContain('the worker user check failed')
         ->assertExitCode(0);
 
-    expect($this->ran->getArrayCopy())->toContain('rconfig:setup-cron');
+    // The healthy box already has the cron file, so there is nothing to say about it.
+    expect($this->ran->getArrayCopy())->not->toContain('rconfig:setup-cron');
 });
 
 test('the installer prints the check output and the fix, and fails, when the check fails', function () {
-    $host = $this->fakeHealthyWorkerBox(isRoot: true);
+    $host = $this->fakeHealthyWorkerBox();
     $host->processList[0]['uid'] = 0;
 
     $this->artisan('v8core:install')
-        ->expectsConfirmation('Install the scheduler cron file (/etc/cron.d/rconfig-core)?', 'yes')
         ->expectsConfirmation('All done! Would you like to show some love by starring the rConfig v8 Core repo on GitHub?', 'no')
         ->expectsOutputToContain('FAIL Horizon: Horizon runs as root (PID 4321)')
         ->expectsOutputToContain('Overall: Mixed')
@@ -76,24 +75,22 @@ test('the installer prints the check output and the fix, and fails, when the che
 
 test('the installer points an HTTP install at the ssl command', function () {
     config(['app.url' => 'http://rconfig.example.com']);
-    $this->fakeHealthyWorkerBox(isRoot: true);
+    $this->fakeHealthyWorkerBox();
 
     $this->artisan('v8core:install')
-        ->expectsConfirmation('Install the scheduler cron file (/etc/cron.d/rconfig-core)?', 'yes')
         ->expectsConfirmation('All done! Would you like to show some love by starring the rConfig v8 Core repo on GitHub?', 'no')
         ->expectsOutputToContain('rConfig is served over HTTP')
-        ->expectsOutputToContain('sudo php artisan rconfig:ssl-self-signed')
+        ->expectsOutputToContain('sudo ./setup_ssl.sh')
         ->assertExitCode(0);
 });
 
 test('the installer says nothing about HTTPS once APP_URL is https', function () {
     config(['app.url' => 'https://rconfig.example.com']);
-    $this->fakeHealthyWorkerBox(isRoot: true);
+    $this->fakeHealthyWorkerBox();
 
     $this->artisan('v8core:install')
-        ->expectsConfirmation('Install the scheduler cron file (/etc/cron.d/rconfig-core)?', 'yes')
         ->expectsConfirmation('All done! Would you like to show some love by starring the rConfig v8 Core repo on GitHub?', 'no')
-        ->doesntExpectOutputToContain('rconfig:ssl-self-signed')
+        ->doesntExpectOutputToContain('setup_ssl.sh')
         ->assertExitCode(0);
 });
 
@@ -103,7 +100,7 @@ test('the installer does not suggest the ssl command in Docker', function () {
 
     $this->artisan('v8core:install')
         ->expectsConfirmation('All done! Would you like to show some love by starring the rConfig v8 Core repo on GitHub?', 'no')
-        ->doesntExpectOutputToContain('rconfig:ssl-self-signed')
+        ->doesntExpectOutputToContain('setup_ssl.sh')
         ->assertExitCode(0);
 });
 
@@ -115,6 +112,28 @@ test('the installer does not run the worker user check in Docker', function () {
         ->expectsConfirmation('All done! Would you like to show some love by starring the rConfig v8 Core repo on GitHub?', 'no')
         ->doesntExpectOutputToContain('Checking that nothing runs as root')
         ->assertExitCode(0);
+});
 
-    expect($this->ran->getArrayCopy())->not->toContain('rconfig:setup-cron');
+test('the installer refuses to run as root and does nothing', function () {
+    $this->fakeHealthyWorkerBox(isRoot: true);
+
+    $this->artisan('v8core:install')
+        ->expectsOutputToContain('Do not run the installer as root')
+        ->expectsOutputToContain('sudo -u apache php artisan v8core:install')
+        ->assertExitCode(1);
+
+    expect($this->ran->getArrayCopy())->toBe([]);
+});
+
+test('the installer says how to install the cron file when it is missing', function () {
+    $host = $this->fakeHealthyWorkerBox();
+    $host->existingPaths = array_values(array_diff($host->existingPaths ?? [], ['/etc/cron.d/rconfig-core']));
+    unset($host->fileContents['/etc/cron.d/rconfig-core'], $host->pathStats['/etc/cron.d/rconfig-core']);
+
+    $this->artisan('v8core:install')
+        ->expectsConfirmation('All done! Would you like to show some love by starring the rConfig v8 Core repo on GitHub?', 'no')
+        ->expectsOutputToContain('rConfig is installed, but the worker user check failed')
+        ->assertExitCode(1);
+
+    expect($this->ran->getArrayCopy())->toContain('rconfig:setup-cron');
 });

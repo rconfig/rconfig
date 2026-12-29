@@ -102,6 +102,13 @@ test('it does nothing on bare metal', function (string|false $isDocker) {
     'false' => ['false'],
 ]);
 
+test('it never changes the owner of the app folder or runs composer', function () {
+    $source = File::get(app_path('Console/Commands/rconfigClearAll.php'));
+
+    expect($source)->not->toContain('custom_chown(rconfig_appdir_path())')
+        ->and($source)->not->toContain('composer dump-autoload');
+});
+
 test('it detects configurations readable by other', function () {
     $config = writeStoredConfig($this->appDir, 'showrunningconfig_1200.txt', 0444);
 

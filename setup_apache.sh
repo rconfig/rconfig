@@ -6,7 +6,7 @@ ETC_DIR=${RCONFIG_ETC_DIR:-/etc}
 if [ -f $ETC_DIR/redhat-release ]; then  HTTPDDIR=$ETC_DIR/httpd/conf.d; WEB_USER=apache; fi;
 if [ -f $ETC_DIR/lsb-release ]; then  HTTPDDIR=$ETC_DIR/apache2/sites-enabled; WEB_USER=www-data; fi;
 # Write the site configuration into Apache's own folder as a regular file owned by root. Never link it from the app
-# folder: the web user owns that folder, and Apache loads its configuration as root.
+# folder: the web user owned that folder in older versions, and Apache loads its configuration as root.
 # An existing file is kept. A link left by an older version is replaced by a copy of what it points to, read as the web
 # user so root never copies a file the web user cannot read. Otherwise rconfig-vhost.conf.dist is rendered: ServerName is
 # this host's FQDN, and ServerAlias lists its IPv4 addresses so the app still opens by IP.
@@ -28,10 +28,12 @@ fi
 sudo chown root:root "$VHOST_FILE"
 sudo chmod 0644 "$VHOST_FILE"
 if [ -f $HTTPDDIR/000-default.conf ]; then unlink $HTTPDDIR/000-default.conf; fi;
-if [ -f $ETC_DIR/redhat-release ]; then chown -R apache:apache $PWD; fi;
+# Root owns the code. The web user owns only storage, bootstrap/cache and .env.
+if ! sudo bash "$PWD/setup_permissions.sh"; then
+    echo "ERROR: could not set the file owners, see above. Fix the error and run this script again." >&2
+    exit 1
+fi
 if [ -f $ETC_DIR/redhat-release ]; then systemctl restart httpd; fi;
-if [ -f $ETC_DIR/lsb-release ]; then sudo chown -R www-data:www-data /var/www/html/rconfig; fi;
-if [ -f $ETC_DIR/lsb-release ]; then sudo chown -R $USER:www-data /var/www/html/rconfig; fi;
 if [ -f $ETC_DIR/lsb-release ]; then service apache2 restart; fi;
 if [ -f $ETC_DIR/lsb-release ]; then sudo a2enmod rewrite; fi;
 if [ -f $ETC_DIR/redhat-release ]; then httpd -S; fi;

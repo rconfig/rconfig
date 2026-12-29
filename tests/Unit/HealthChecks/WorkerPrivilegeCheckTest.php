@@ -123,7 +123,7 @@ test('it lists every problem when all checks find one', function () {
 
     $result = runWorkerPrivilegeCheck();
 
-    expect($result->meta['problems'])->toHaveCount(4)
+    expect($result->meta['problems'])->toHaveCount(5)
         ->and($result->meta['state'])->toBe('still_root')
         ->and($result->getNotificationMessage())->toStartWith('Still running as root.');
 });

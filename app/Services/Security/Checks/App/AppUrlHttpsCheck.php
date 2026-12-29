@@ -38,6 +38,6 @@ class AppUrlHttpsCheck extends AbstractSecurityCheck
 
     private function serverFix(): string
     {
-        return 'Run: ' . SelfSignedSslService::COMMAND . ' for a self-signed certificate, or install your own certificate and set APP_URL to https://.';
+        return 'Run: ' . SelfSignedSslService::COMMAND . ' from the rConfig folder for a self-signed certificate, or install your own certificate and set APP_URL to https://.';
     }
 }

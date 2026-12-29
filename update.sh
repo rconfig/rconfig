@@ -18,11 +18,13 @@
 #   2. git pull, then the script starts itself again so the rest of the run
 #      uses the new version of this file.
 #   3. composer before migrate, so migrations run against the new vendor code.
-#   4. git and composer run as the owner of the app folder. artisan runs as
-#      the web user. Root only writes /etc and manages services, so the run
-#      does not leave root-owned files behind.
-#   5. Ownership is fixed after the last step that runs artisan as root (the
-#      two setup scripts), and Horizon only starts after that.
+#   4. Right after the pull, root takes ownership of the code and the web user
+#      keeps storage, bootstrap/cache and .env (setup_permissions.sh).
+#   5. Root never runs PHP: the web user can change files that PHP loads.
+#      artisan and composer always run as the web user. git runs as the owner
+#      of the code. Root only writes /etc and manages services.
+#   6. Ownership is set again after the two setup scripts, and Horizon only
+#      starts after that.
 #
 # If a step fails before any code has changed, the app is brought back up and
 # Horizon is restarted. After that, the app stays in maintenance mode with
@@ -40,6 +42,9 @@
 #                                 Defaults to /proc.
 #   RCONFIG_UPDATE_KEEP_PATH      set to 1 to leave PATH exactly as given,
 #                                 so only the test suite's fake binaries run.
+#   RCONFIG_TEST_WEB_USER         web user to use in place of the one for the
+#                                 OS. Ignored unless RCONFIG_UPDATE_KEEP_PATH
+#                                 is 1.
 #   RCONFIG_HORIZON_START_WAIT    seconds to wait for Horizon to report
 #                                 RUNNING. Defaults to 30.
 #   RCONFIG_APACHE_VHOST_DIR      folder Apache loads site configuration
@@ -73,7 +78,7 @@ APP_IS_UP=0
 PUT_DOWN=0
 WAS_DOWN=0
 declare -a STOPPED_PROGRAMS=()
-WORK_DIR=""
+WEB_USER=""
 # What to do next, in place of the usual advice. Only set before anything changes.
 NEXT_STEPS=""
 
@@ -122,7 +127,7 @@ update: code, database and caches may be half upgraded.
 update: Fix the error above, then finish the upgrade with:
 update:     cd ${APP_DIR} && sudo ./${SCRIPT_NAME} --no-pull
 update: It is safe to run again. To bring the app back without finishing:
-update:     php artisan up && supervisorctl start ${PROGRAM}
+update:     $(artisan_hint up) && sudo supervisorctl start ${PROGRAM}
 EOF
     fi
 
@@ -149,7 +154,7 @@ roll_back() {
     done
 
     if [ "${PUT_DOWN}" -eq 1 ] && [ "${WAS_DOWN}" -eq 0 ]; then
-        php "${APP_DIR}/artisan" up || echo "update: could not leave maintenance mode, run: php artisan up" >&2
+        artisan up || echo "update: could not leave maintenance mode, run: $(artisan_hint up)" >&2
     fi
 }
 
@@ -199,13 +204,6 @@ update: If you also ran composer install after the pull, run it again so the
 update: vendor folder matches that version:
 update:     cd ${APP_DIR} && sudo -u ${owner} composer install --no-dev --optimize-autoloader
 EOF
-}
-
-# shellcheck disable=SC2317 # Runs from the EXIT trap.
-cleanup() {
-    if [ -n "${WORK_DIR}" ] && [ -d "${WORK_DIR}" ]; then
-        rm -rf "${WORK_DIR}"
-    fi
 }
 
 usage() {
@@ -274,9 +272,13 @@ other_app_horizon_running() {
     return 1
 }
 
+# Runs git as the owner of the code. Never use it for composer or PHP, since
+# the owner can be root.
 as_code_owner() {
     if [ "${CODE_OWNER}" = "root" ]; then
-        env HOME=/root COMPOSER_ALLOW_SUPERUSER=1 "$@"
+        # The web user must be able to read what git writes, whatever umask
+        # root has.
+        (umask 022 && env HOME=/root "$@")
     else
         runuser -u "${CODE_OWNER}" -- env HOME="${CODE_OWNER_HOME}" "$@"
     fi
@@ -290,28 +292,38 @@ artisan() {
     as_web_user php "${APP_DIR}/artisan" "$@"
 }
 
-# Hands every file under storage and bootstrap/cache that is not already the
-# web user's to the web user. Only those files are touched, so a re-run, or a
-# box with hundreds of thousands of stored configs, does no needless work.
-# chown -h changes a symlink itself, never the file it points to.
-fix_ownership_once() {
-    local dir status=0
-    for dir in storage bootstrap/cache; do
-        if [ -d "${APP_DIR}/${dir}" ]; then
-            find "${APP_DIR}/${dir}" \( ! -user "${WEB_USER}" -o ! -group "${WEB_GID}" \) \
-                -exec chown -h "${WEB_USER}:${WEB_GID}" {} + || status=1
-        fi
-    done
-    return "${status}"
+# The line an operator runs to call an artisan command as the web user.
+artisan_hint() {
+    printf 'cd %s && sudo -u %s php artisan %s' "${APP_DIR}" "${WEB_USER:-<web user>}" "$1"
 }
 
-# find also fails when a file disappears while it walks, for example a
-# rotated log, so one failure gets a second pass before the run stops.
-fix_ownership() {
-    if ! fix_ownership_once; then
-        warn "some files could not be handed to ${WEB_USER}, trying once more"
-        fix_ownership_once || fail "could not give storage and bootstrap/cache to ${WEB_USER}, see the errors above."
+# Sets WEB_USER, WEB_GID and WEB_HOME for the OS family. artisan is not asked,
+# because root would have to run it. It gives the same answer as
+# rconfig_web_user() in app/Http/Helpers.php, and a test keeps the two in step.
+detect_web_user() {
+    local entry uid
+
+    case "$1" in
+        rhel) WEB_USER=apache ;;
+        debian) WEB_USER=www-data ;;
+    esac
+    if [ "${RCONFIG_UPDATE_KEEP_PATH:-0}" = "1" ] && [ -n "${RCONFIG_TEST_WEB_USER:-}" ]; then
+        WEB_USER="${RCONFIG_TEST_WEB_USER}"
     fi
+
+    entry="$(getent passwd "${WEB_USER}")" \
+        || fail "web user '${WEB_USER}' does not exist on this host. Install and start the web server (httpd or apache2) first."
+    uid="$(printf '%s' "${entry}" | cut -d: -f3)"
+    [ "${uid}" != "0" ] || fail "web user '${WEB_USER}' has uid 0. rConfig must never run as root."
+    WEB_GID="$(printf '%s' "${entry}" | cut -d: -f4)"
+    WEB_HOME="$(printf '%s' "${entry}" | cut -d: -f6)"
+}
+
+# setup_permissions.sh is the one place that decides who owns what. From here
+# on root owns the code, so git runs as root.
+set_permissions() {
+    bash "${APP_DIR}/setup_permissions.sh" || fail "could not set the file owners, see the errors above."
+    CODE_OWNER=root
 }
 
 # Older installs link Apache to a site configuration in the app folder, which
@@ -440,7 +452,7 @@ check_worker_user() {
             echo "update:   none listed, see the output above."
         fi
         echo "update: Fix: correct each failed check, then run: cd ${APP_DIR} && sudo ./${SCRIPT_NAME} --no-pull"
-        echo "update: To check again without upgrading: php artisan rconfig:check-worker-user"
+        echo "update: To check again without upgrading: $(artisan_hint rconfig:check-worker-user)"
         if [ -n "${LOG_FILE:-}" ]; then
             echo "update: Full log: ${LOG_FILE}"
         fi
@@ -466,7 +478,6 @@ main() {
     done
 
     trap 'on_error $?' ERR
-    trap cleanup EXIT
 
     # A run started by the old copy of this script, after git pull. Nothing
     # can be rolled back from here, since the code has already changed.
@@ -494,7 +505,7 @@ main() {
     fi
 
     local required
-    for required in artisan composer.json .env horizon_supervisor.ini setup_supervisor.sh setup_cron.sh; do
+    for required in artisan composer.json .env horizon_supervisor.ini setup_supervisor.sh setup_cron.sh setup_permissions.sh setup_vendor.sh; do
         [ -e "${APP_DIR}/${required}" ] \
             || fail "${APP_DIR} is not an rConfig V8 Core install (${required} is missing). Run the copy of ${SCRIPT_NAME} inside the app folder."
     done
@@ -532,13 +543,14 @@ main() {
     esac
 
     local tool
-    for tool in php composer git supervisorctl systemctl runuser flock find getent stat chown; do
+    for tool in php composer git supervisorctl systemctl runuser flock find getent stat chown chmod; do
         if [ "${tool}" = "git" ] && [ "${no_pull}" -eq 1 ]; then
             continue
         fi
         command -v "${tool}" >/dev/null 2>&1 || fail "required command ${tool} not found. Install it and run this script again."
     done
 
+    detect_web_user "${os_family}"
 
     # A resumed run inherits the lock from the run that started it, on fd 9,
     # so no other run can slip in between the two.
@@ -558,9 +570,8 @@ main() {
         LOG_FILE="${RCONFIG_UPDATE_LOG_FILE}"
     fi
 
-    # The owner of the code. git and composer run as this user, so they never
-    # leave root-owned files in the app folder and git does not refuse a
-    # folder owned by someone else.
+    # The owner of the code. git runs as this user, so git does not refuse a
+    # folder owned by someone else. It is root once set_permissions has run.
     local owner_ref="${APP_DIR}/composer.json"
     if [ -d "${APP_DIR}/.git" ]; then
         owner_ref="${APP_DIR}/.git"
@@ -574,6 +585,7 @@ main() {
     info "app folder: ${APP_DIR}"
     info "OS: ${os_id} (${os_family} family)"
     info "code owner: ${CODE_OWNER}"
+    info "web user: ${WEB_USER}"
     info "log: ${LOG_FILE}"
 
     # PHP is checked before maintenance mode and the pull, so a server on an
@@ -605,12 +617,12 @@ main() {
 
     # --- Maintenance mode, best effort -------------------------------------
 
-    # Best effort and as root, since the web user is only known for certain
-    # once composer has run. On the first upgrade after a manual git pull the
-    # code and vendor folder can be out of step and artisan may fail here. The
-    # required maintenance step runs again after composer.
+    # Best effort. On the first upgrade after a manual git pull the code and
+    # vendor folder can be out of step, and an older release can have left
+    # root-owned files in storage, so artisan may fail here. The required
+    # maintenance step runs again after the ownership step and composer.
     step "maintenance mode"
-    if php "${APP_DIR}/artisan" down; then
+    if artisan down; then
         PUT_DOWN=1
     else
         warn "could not enter maintenance mode yet, it is retried after composer install."
@@ -649,7 +661,7 @@ main() {
     if [ "${no_pull}" -eq 0 ]; then
         step "git pull"
         as_code_owner git -C "${APP_DIR}" pull --ff-only \
-            || fail "git pull failed. If you have local changes, run 'git stash' first. If you checked out a tag, run with --no-pull."
+            || fail "git pull failed. If you have local changes, run 'sudo git stash' first. If you checked out a tag, run with --no-pull."
 
         CAN_ROLL_BACK=0
         info "starting the updated ${SCRIPT_NAME}"
@@ -660,45 +672,24 @@ main() {
     # From here on the code may already have changed, so nothing rolls back.
     CAN_ROLL_BACK=0
 
+    # --- Ownership -----------------------------------------------------------
+
+    # As early as possible, so the rest of the run works on files the web user
+    # cannot change. It also hands root-owned files that older releases left in
+    # storage to the web user, which artisan needs.
+    step "file ownership"
+    set_permissions
+
     # --- composer ------------------------------------------------------------
 
-    # --no-scripts so composer does not run artisan as the code owner before
-    # ownership is fixed. package:discover runs as the web user below.
     step "composer install"
-    WORK_DIR="$(mktemp -d)"
-    if [ "${CODE_OWNER}" != "root" ]; then
-        chown "${CODE_OWNER}" "${WORK_DIR}"
-    fi
-    as_code_owner COMPOSER_HOME="${WORK_DIR}" composer install --no-dev --no-interaction --no-scripts \
-        --optimize-autoloader --working-dir="${APP_DIR}"
+    bash "${APP_DIR}/setup_vendor.sh" || fail "composer install failed, see the errors above."
 
     # composer's post-autoload-dump script removes these, and --no-scripts
     # skips it. A stale package manifest still names providers --no-dev just
     # removed, such as ide-helper, and artisan would not boot at all.
     rm -f "${APP_DIR}/bootstrap/cache/packages.php" "${APP_DIR}/bootstrap/cache/services.php" \
         "${APP_DIR}/bootstrap/cache/config.php"
-
-    # --- Web user ------------------------------------------------------------
-
-    step "detect the web user"
-    local web_user_output passwd_entry web_uid
-    web_user_output="$(php "${APP_DIR}/artisan" rconfig:web-user)" \
-        || fail "could not detect the web user: 'php artisan rconfig:web-user' failed."
-    WEB_USER="$(printf '%s\n' "${web_user_output}" | tail -n 1 | tr -d '[:space:]')"
-    [[ "${WEB_USER}" =~ ^[a-z_][a-z0-9_-]*$ ]] \
-        || fail "artisan rconfig:web-user returned '${WEB_USER}', which is not a valid user name."
-    passwd_entry="$(getent passwd "${WEB_USER}")" \
-        || fail "web user '${WEB_USER}' does not exist on this host. Install and start the web server (httpd or apache2) first."
-    web_uid="$(printf '%s' "${passwd_entry}" | cut -d: -f3)"
-    [ "${web_uid}" != "0" ] || fail "web user '${WEB_USER}' has uid 0. rConfig must never run as root."
-    WEB_GID="$(printf '%s' "${passwd_entry}" | cut -d: -f4)"
-    WEB_HOME="$(printf '%s' "${passwd_entry}" | cut -d: -f6)"
-    info "web user: ${WEB_USER}"
-
-    # Root-owned files left by older releases would stop artisan running as
-    # the web user, so ownership is fixed once now and again at the end.
-    step "fix ownership"
-    fix_ownership
 
     step "rebuild the package manifest"
     artisan optimize:clear
@@ -723,16 +714,16 @@ main() {
     if [ "${skip_redis}" -eq 1 ]; then
         info "skipped (--skip-redis-secure)"
     elif other_app_horizon_running; then
-        warn "skipped setting a Redis password: another app's Horizon is running on this box and may share this Redis. Set one by hand once both apps are ready: php artisan rconfig:redis-secure"
+        warn "skipped setting a Redis password: another app's Horizon is running on this box and may share this Redis. Set one by hand once both apps are ready: $(artisan_hint rconfig:redis-secure)"
     elif ! artisan rconfig:redis-secure --no-restart; then
-        warn "rconfig:redis-secure failed, see above. The upgrade carries on. Check with: php artisan rconfig:redis-security-check"
+        warn "rconfig:redis-secure failed, see above. The upgrade carries on. Check with: $(artisan_hint rconfig:redis-security-check)"
     fi
 
     # --- Supervisor and cron -------------------------------------------------
 
-    # Both scripts run artisan as root, so they come before the final
-    # ownership fix. RCONFIG_SUPERVISOR_DEFER_START makes setup_supervisor.sh
-    # write and reread the config without starting Horizon.
+    # Neither script runs PHP. RCONFIG_SUPERVISOR_DEFER_START makes
+    # setup_supervisor.sh write and reread the config without starting Horizon,
+    # which waits for the final ownership step.
     step "Supervisor config"
     RCONFIG_SUPERVISOR_DEFER_START=1 bash "${APP_DIR}/setup_supervisor.sh"
 
@@ -746,8 +737,8 @@ main() {
 
     # --- Ownership, then start ----------------------------------------------
 
-    step "fix ownership"
-    fix_ownership
+    step "final file ownership"
+    set_permissions
 
     step "start Horizon"
     if ! systemctl is-active --quiet "${supervisor_service}"; then
@@ -792,7 +783,7 @@ main() {
 
     step "leave maintenance mode"
     if [ "${WAS_DOWN}" -eq 1 ]; then
-        info "left in maintenance mode, as it was before this run. Run 'php artisan up' when ready."
+        info "left in maintenance mode, as it was before this run. When ready, run: $(artisan_hint up)"
     else
         artisan up
     fi

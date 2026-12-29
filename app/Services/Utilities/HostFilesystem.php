@@ -6,7 +6,7 @@ use Illuminate\Support\Facades\Process;
 
 /**
  * Thin wrapper over the OS calls used to create directories and hand them to
- * the web user, and to write Apache config for rconfig:ssl-self-signed. The
+ * the web user, and to save APP_URL for setup_ssl.sh. The
  * global helpers in app/Http/Helpers.php resolve this from the container, so
  * tests can swap in a fake rather than needing to run as root. Keep it free
  * of logic: one method per OS call.

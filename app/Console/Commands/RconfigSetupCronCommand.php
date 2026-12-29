@@ -4,7 +4,6 @@ namespace App\Console\Commands;
 
 use App\Services\Utilities\HostFilesystem;
 use Illuminate\Console\Command;
-use Illuminate\Support\Facades\Process;
 
 class RconfigSetupCronCommand extends Command
 {
@@ -20,14 +19,13 @@ class RconfigSetupCronCommand extends Command
      *
      * @var string
      */
-    protected $description = 'Install the scheduler cron file in /etc/cron.d as the web user (runs setup_cron.sh, needs root)';
+    protected $description = 'Show how to install the scheduler cron file in /etc/cron.d (setup_cron.sh, needs root)';
 
     /**
-     * Runs setup_cron.sh, the single implementation of the scheduler cron
-     * install, so v8core:install can offer it. The script writes to /etc/cron.d
-     * and rewrites crontabs, so it only runs as root. Any other user is told
-     * the sudo command instead. In Docker the container's Supervisor runs the
-     * scheduler, so there is nothing to install.
+     * Says how to install the scheduler cron file. setup_cron.sh is the single
+     * implementation, and it needs root. This command never runs it, because
+     * root must never run artisan. In Docker the container's Supervisor runs
+     * the scheduler, so there is nothing to install.
      */
     public function handle(HostFilesystem $host): int
     {
@@ -37,28 +35,10 @@ class RconfigSetupCronCommand extends Command
             return self::SUCCESS;
         }
 
-        if (! $host->isRoot()) {
-            $this->components->warn('Installing the scheduler cron file needs root. Run this from ' . base_path() . ':');
-            $this->line('   <fg=cyan>sudo ./setup_cron.sh</>');
+        $this->components->warn('Installing the scheduler cron file needs root. Run this from ' . base_path() . ':');
+        $this->line('   <fg=cyan>sudo ./setup_cron.sh</>');
 
-            return self::SUCCESS;
-        }
-
-        $result = Process::path(base_path())
-            ->timeout(120)
-            ->run(['bash', base_path('setup_cron.sh')]);
-
-        $this->output->write($result->output());
-        $this->output->write($result->errorOutput());
-
-        if ($result->failed()) {
-            $this->components->error('The scheduler cron file was not installed. Fix the error above, then run: sudo ./setup_cron.sh');
-
-            return self::FAILURE;
-        }
-
-        $this->components->success('Scheduler cron file installed in /etc/cron.d/rconfig-core.');
-
-        return self::SUCCESS;
+        // Root may expect it to be installed now, so it must not look like a success.
+        return $host->isRoot() ? self::FAILURE : self::SUCCESS;
     }
 }

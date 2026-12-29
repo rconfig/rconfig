@@ -253,7 +253,8 @@ trait FakesHostFilesystem
     /**
      * A fake Rocky Linux box where rconfig:check-worker-user finds nothing
      * wrong: Horizon runs as apache, the cron.d file and Supervisor config are
-     * root:root 0644 and run as apache, and so is the Apache site config. Tests then break one thing.
+     * root:root 0644 and run as apache, and so is the Apache site config. Root
+     * owns the app folder. Tests then break one thing.
      */
     protected function fakeHealthyWorkerBox(bool $isRoot = false, bool $isDocker = false): HostFilesystem
     {
@@ -277,6 +278,7 @@ trait FakesHostFilesystem
             'user=apache',
             '',
         ]));
+        $host->pathStats[$app] = ['uid' => 0, 'gid' => 48, 'mode' => 0755, 'type' => 'dir'];
         $host->putFile('/etc/httpd/conf.d/rconfig-vhost.conf', "<VirtualHost *:80>\nDocumentRoot {$app}/public\n</VirtualHost>\n");
 
         return $host;

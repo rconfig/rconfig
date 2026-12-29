@@ -159,10 +159,15 @@ function rconfig_web_user(): array
  *
  * For printed guidance only. Commands that touch storage must run as the web
  * user, because config data is closed to every other account and a root run
- * can leave root-owned log files behind.
+ * can leave root-owned log files behind. On a server, root must never run
+ * artisan at all. Containers have no sudo and run it as root by design.
  */
 function rconfig_artisan_as_web_user(string $command): string
 {
+    if (app(HostFilesystem::class)->isDocker()) {
+        return 'cd ' . rconfig_appdir_path() . ' && php artisan ' . $command;
+    }
+
     [$user] = rconfig_web_user();
 
     return 'cd ' . rconfig_appdir_path() . ' && sudo -u ' . $user . ' php artisan ' . $command;

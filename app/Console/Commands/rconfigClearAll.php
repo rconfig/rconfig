@@ -67,19 +67,16 @@ class rconfigClearAll extends Command
         if (! getenv('IS_DOCKER')) {
             $this->restartHorizon();
             $this->info('------  Horizon Restarted!  ------');
-
-            custom_chown(rconfig_appdir_path());
         }
 
         $this->restoreDockerStoragePermissions();
 
-        echo exec('composer dump-autoload') . PHP_EOL;
         $this->info(config('app.name') . ' application settings have been cleared!');
 
         if ($this->configPermissionsAreLoose()) {
             $this->newLine();
             $this->warn('Stored device configurations are readable by other local accounts on this host.');
-            $this->warn('Run: php artisan rconfig:set-config-permissions');
+            $this->warn('Run: ' . rconfig_artisan_as_web_user('rconfig:set-config-permissions'));
         }
     }
 

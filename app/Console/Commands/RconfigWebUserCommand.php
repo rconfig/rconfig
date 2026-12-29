@@ -21,10 +21,11 @@ class RconfigWebUserCommand extends Command
     protected $description = 'Print the OS user Horizon and the scheduler should run as on this host';
 
     /**
-     * Prints rconfig_web_user() and nothing else, so setup_supervisor.sh can
-     * read it and the shell side never keeps its own copy of the detection
-     * logic. It does not check the user exists: the script validates it with
-     * getent before writing any Supervisor config.
+     * Prints rconfig_web_user() and nothing else, so an operator or a script
+     * that already runs as the web user can read it. The root scripts never
+     * call it: root must not run artisan, so they work the user out from the
+     * OS, and WebUserDetectionTest keeps both answers the same. It does not
+     * check the user exists.
      */
     public function handle(): int
     {

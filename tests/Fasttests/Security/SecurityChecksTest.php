@@ -385,12 +385,18 @@ test('data.config_file_modes warns instead of failing when the config folder is 
 });
 
 test('data.config_file_modes tells the operator to run the fix as the web user', function () {
-    $this->app->instance(HostFilesystem::class, Mockery::mock(HostFilesystem::class, ['readOsRelease' => 'NAME="Rocky Linux"']));
+    $this->app->instance(HostFilesystem::class, Mockery::mock(HostFilesystem::class, ['readOsRelease' => 'NAME="Rocky Linux"', 'isDocker' => false]));
 
     $fix = (new ConfigFileModesCheck)->fixGuide();
 
     expect($fix)->toBe('Run: cd ' . rconfig_appdir_path() . ' && sudo -u apache php artisan rconfig:set-config-permissions (add --dry-run first to see what would change)')
         ->and($fix)->not->toContain('sudo php artisan');
+});
+
+test('fix lines in Docker leave out sudo, which the container does not have', function () {
+    $this->app->instance(HostFilesystem::class, Mockery::mock(HostFilesystem::class, ['isDocker' => true]));
+
+    expect((new ConfigFileModesCheck)->fixGuide())->toStartWith('Run: cd ' . rconfig_appdir_path() . ' && php artisan rconfig:set-config-permissions');
 });
 
 test('runtime.worker_user maps the worker user report', function () {

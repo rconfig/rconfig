@@ -429,6 +429,6 @@ class RedisSecurityService
             return 'Redis requires authentication.';
         }
 
-        return 'Redis has no password set. Run: php artisan rconfig:redis-secure';
+        return 'Redis has no password set. Run: ' . rconfig_artisan_as_web_user('rconfig:redis-secure');
     }
 }

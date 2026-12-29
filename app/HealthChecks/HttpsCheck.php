@@ -30,7 +30,7 @@ class HttpsCheck extends Check
 
         $fix = $this->host->isDocker()
             ? 'Terminate TLS on your reverse proxy and set APP_URL to https://.'
-            : 'Run: ' . SelfSignedSslService::COMMAND . ' for a self-signed certificate, or install your own certificate.';
+            : 'Run: ' . SelfSignedSslService::COMMAND . ' from the rConfig folder for a self-signed certificate, or install your own certificate.';
 
         return $result
             ->warning('rConfig is served over HTTP, so passwords and device credentials cross the network unencrypted. ' . $fix)

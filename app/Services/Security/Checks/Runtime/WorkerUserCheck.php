@@ -49,6 +49,6 @@ class WorkerUserCheck extends AbstractSecurityCheck
 
     public function fixGuide(): string
     {
-        return 'Run sudo ./update.sh from ' . rconfig_appdir_path() . ', then ' . $this->artisanCommand('rconfig:check-worker-user', true);
+        return 'Run sudo ./update.sh from ' . rconfig_appdir_path() . ', then ' . $this->artisanCommand('rconfig:check-worker-user');
     }
 }

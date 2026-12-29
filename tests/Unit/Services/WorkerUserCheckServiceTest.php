@@ -91,13 +91,75 @@ describe('report', function () {
             ->and($report['fix'])->toBeNull()
             ->and($report['web_user'])->toBe('apache')
             ->and($report['checked_as_root'])->toBeFalse()
-            ->and(array_column($report['checks'], 'key'))->toBe(['horizon', 'scheduler_cron_file', 'root_crontab', 'supervisor_config', 'apache_config'])
+            ->and(array_column($report['checks'], 'key'))->toBe(['horizon', 'scheduler_cron_file', 'root_crontab', 'supervisor_config', 'apache_config', 'code_ownership'])
             ->and(reportCheck($report, 'horizon')['message'])->toBe('Horizon runs as apache (PID 4321).')
             ->and(reportCheck($report, 'scheduler_cron_file')['status'])->toBe(WorkerCheckStatus::Ok)
             ->and(reportCheck($report, 'root_crontab')['status'])->toBe(WorkerCheckStatus::Skipped)
             ->and(reportCheck($report, 'root_crontab')['message'])->toContain('Not running as root')
             ->and(reportCheck($report, 'supervisor_config')['status'])->toBe(WorkerCheckStatus::Ok)
             ->and($this->host->crontabReads)->toBe([]);
+    });
+
+    // --- Application files ---
+
+    test('an application file the web user can change fails', function (string $path, array $stat) {
+        $this->host->putFile("{$this->appDir}/{$path}", '', $stat);
+
+        $report = workerReport();
+
+        expect(reportCheck($report, 'code_ownership')['status'])->toBe(WorkerCheckStatus::Fail)
+            ->and(reportCheck($report, 'code_ownership')['message'])->toContain("{$this->appDir}/{$path}")
+            ->and($report['state'])->toBe('misconfigured')
+            ->and($report['fix'])->toBe("Run sudo ./update.sh from {$this->appDir}");
+    })->with([
+        'owned by the web user' => ['artisan', ['uid' => 48]],
+        'owned by the web user but read only' => ['update.sh', ['uid' => 48, 'mode' => 0444]],
+        'writable by the web group' => ['setup_cron.sh', ['gid' => 48, 'mode' => 0664]],
+        'writable by everyone' => ['composer.json', ['mode' => 0646]],
+        'the git folder' => ['.git', ['uid' => 48, 'mode' => 0755, 'type' => 'dir']],
+    ]);
+
+    test('the app folder itself and files deep inside it are checked', function () {
+        $this->host->pathStats[$this->appDir]['uid'] = 48;
+        $this->host->putFile("{$this->appDir}/vendor", '', ['mode' => 0755, 'type' => 'dir']);
+        $this->host->putFile("{$this->appDir}/vendor/autoload.php", '', ['uid' => 48]);
+
+        expect(reportCheck(workerReport(), 'code_ownership')['details']['paths'])
+            ->toBe([$this->appDir, "{$this->appDir}/vendor/autoload.php"]);
+    });
+
+    test('storage, bootstrap/cache and .env may belong to the web user', function () {
+        $this->host->putFile("{$this->appDir}/bootstrap", '', ['mode' => 0755, 'type' => 'dir']);
+        foreach (['storage', 'bootstrap/cache'] as $dir) {
+            $this->host->putFile("{$this->appDir}/{$dir}", '', ['uid' => 48, 'mode' => 0775, 'type' => 'dir']);
+            $this->host->putFile("{$this->appDir}/{$dir}/file.php", '', ['uid' => 48]);
+        }
+        $this->host->putFile("{$this->appDir}/.env", '', ['uid' => 48]);
+        $this->host->putFile("{$this->appDir}/artisan", '', ['gid' => 48]);
+
+        expect(reportCheck(workerReport(), 'code_ownership')['status'])->toBe(WorkerCheckStatus::Ok);
+    });
+
+    test('at most five files are named', function () {
+        foreach (range(1, 9) as $number) {
+            $this->host->putFile("{$this->appDir}/file{$number}.php", '', ['uid' => 48]);
+        }
+
+        $check = reportCheck(workerReport(), 'code_ownership');
+
+        expect($check['details']['paths'])->toHaveCount(5)
+            ->and($check['message'])->toContain('There may be more.');
+    });
+
+    test('a folder above the app folder that the web user can change is only a warning', function () {
+        $parent = dirname($this->appDir);
+        $this->host->pathStats[$parent] = ['uid' => 48, 'gid' => 48, 'mode' => 0755, 'type' => 'dir'];
+
+        $report = workerReport();
+
+        expect(reportCheck($report, 'code_ownership')['status'])->toBe(WorkerCheckStatus::Warn)
+            ->and(reportCheck($report, 'code_ownership')['message'])->toContain("apache can change {$parent},")
+            ->and($report['state'])->toBe('all_good');
     });
 
     // --- Apache config ---

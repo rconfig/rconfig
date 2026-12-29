@@ -35,6 +35,7 @@ beforeEach(function () {
 
     $record = "echo \"\$(basename_of \"\$0\") \$*\" >> '{$this->sandbox['calls']}'";
     $fakes = array_fill_keys(['chown', 'systemctl', 'service', 'a2enmod', 'httpd', 'apachectl', 'bash'], '');
+    $fakes['bash'] = 'case "$1" in */setup_permissions.sh) exit "${FAKE_PERMISSIONS_EXIT:-0}" ;; esac';
     $fakes['curl'] = 'exit 0';
     $fakes['hostname'] = 'echo rconfig.example.org';
     $fakes['ip'] = 'echo "2: eth0    inet 192.0.2.10/24 brd 192.0.2.255 scope global eth0"';
@@ -133,4 +134,21 @@ test('running it again keeps an edited site configuration', function () {
     runSetupApache($this->sandbox);
 
     expect(File::get($vhost))->toBe("ServerName edited.example.org\n");
+});
+
+test('it hands ownership to setup_permissions.sh and never gives the app folder to the web user', function (string $family) {
+    $result = runSetupApache($this->sandbox, $family);
+    $calls = File::get($this->sandbox['calls']);
+
+    expect($result->successful())->toBeTrue()
+        ->and($calls)->toContain("sudo bash {$this->sandbox['app']}/setup_permissions.sh")
+        ->and($calls)->not->toContain('chown -R');
+})->with(['rhel', 'debian']);
+
+test('it stops with an error when ownership cannot be set', function () {
+    $result = runSetupApache($this->sandbox, env: ['FAKE_PERMISSIONS_EXIT' => '1']);
+
+    expect($result->exitCode())->toBe(1)
+        ->and($result->errorOutput())->toContain('could not set the file owners')
+        ->and(File::get($this->sandbox['calls']))->not->toContain('systemctl restart');
 });
