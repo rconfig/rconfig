@@ -27,7 +27,7 @@ class MicrosoftAuth
                 ], [
                     'name' => $authedUser->name,
                     'email' => $authedUser->email,
-                    'password' => bcrypt(str()->random(16)), // random password
+                    ...SocialAuthHandler::passwordForNewAccount($authedUser->id),
                     'microsoft_token' => $authedUser->token,
                     'microsoft_refresh_token' => $authedUser->refreshToken,
                     'email_verified_at' => now(),

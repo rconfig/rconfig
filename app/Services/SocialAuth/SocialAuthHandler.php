@@ -113,4 +113,22 @@ class SocialAuthHandler
 
         $user->forceFill(['role' => self::DEFAULT_ROLE])->save();
     }
+
+    /**
+     * The random password a new SSO account is created with, or nothing when the
+     * account already exists.
+     *
+     * Rewriting it at every sign-in would end the user's other sessions, because a
+     * session is only valid for the password it was opened with.
+     *
+     * @return array{password?: string}
+     */
+    public static function passwordForNewAccount(string|int|null $ssoId): array
+    {
+        if (User::query()->where('microsoft_id', $ssoId)->exists()) {
+            return [];
+        }
+
+        return ['password' => bcrypt(str()->random(16))];
+    }
 }

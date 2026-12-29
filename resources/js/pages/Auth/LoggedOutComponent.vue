@@ -19,7 +19,7 @@ const redirectToLogin = () => {
 	<Card class="max-w-sm mx-auto bg-rcgray-900">
 		<CardHeader>
 			<CardTitle class="text-2xl">
-				You have been logged out of the system due to inactivity!
+				Your session has ended and you have been logged out.
 			</CardTitle>
 			<CardDescription class="text-base font-light">
 				Click the link below to log back in.
