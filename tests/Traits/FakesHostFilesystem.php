@@ -183,9 +183,12 @@ trait FakesHostFilesystem
 
             public function fileExists(string $path): bool
             {
-                return $this->existingPaths === null
-                    ? parent::fileExists($path)
-                    : in_array($path, $this->existingPaths, true);
+                // A faked file exists whatever the machine running the tests has on disk.
+                if ($this->existingPaths === null) {
+                    return array_key_exists($path, $this->fileContents) || parent::fileExists($path);
+                }
+
+                return in_array($path, $this->existingPaths, true);
             }
 
             public function linkStat(string $path): ?array
