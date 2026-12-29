@@ -5,7 +5,9 @@ All notable changes to rConfig v8 Core are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [8.3.11] - 2026-12-29
+
+Bare-metal installs must upgrade with `sudo ./update.sh`, which makes root the owner of the application files. Afterwards, git in the app folder needs `sudo`. If you edited `horizon_supervisor.ini`, restore it first with `git checkout -- horizon_supervisor.ini`. Docker installs only need the new image.
 
 ### Security
 - SSO account approval is now checked the same way everywhere a user can be signed in.
@@ -26,12 +28,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - New installs use `setup_vendor.sh` for Composer, and `v8core:install` must run as the web user.
 - `rconfig:setup-cron` no longer writes the cron file; run `sudo ./setup_cron.sh`.
 - Commands shown in the web interface now run as the web user, and the Update page uses `update.sh`.
+- The SAML sign-in packages are updated to versions that fix known signature check flaws.
 - `setup_supervisor.sh` and `update.sh` now refuse a hand-edited `horizon_supervisor.ini`, and `rconfig:check-worker-user` flags unexpected Supervisor sections.
 
 ### Changed
 - In Docker, Apache logs now go to the container output instead of `storage/logs`.
 - The in-app REST API guide now shows the `apitoken` header only.
 - The System Log Viewer and Queue Manager links now show only for Admin accounts.
+- Dependencies updated.
 
 ## [8.3.10] - 2026-12-22
 
