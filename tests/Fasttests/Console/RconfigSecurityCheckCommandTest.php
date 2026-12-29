@@ -146,7 +146,7 @@ test('no secret value appears in the command JSON or the Security Center API', f
         ->and(collect($report['checks'])->firstWhere('id', 'web.env_exposed')['status'])->toBe('fail')
         ->and(collect($report['checks'])->firstWhere('id', 'api.tokens')['status'])->toBe('warn');
 
-    $this->actingAs(User::factory()->create());
+    $this->actingAs(User::factory()->create(['role' => 'Admin']));
     $api = $this->getJson('/api/settings/security-review')->assertOk()->getContent();
 
     foreach ([$json, $api] as $output) {

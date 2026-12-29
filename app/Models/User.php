@@ -112,6 +112,10 @@ class User extends Authenticatable
         $query = static::whereNotNull('created_at')
             ->where('get_notifications', true);
 
+        if ($type?->isAdminOnly()) {
+            $query->whereRaw('LOWER(role) = ?', ['admin']);
+        }
+
         if ($type && $channel) {
             $query->where(function ($q) use ($type, $channel) {
                 // Users with explicit preference enabled

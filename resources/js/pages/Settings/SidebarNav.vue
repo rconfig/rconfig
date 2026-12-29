@@ -1,6 +1,7 @@
 <script setup>
 import { ref, watch, computed } from "vue";
 import { useRouter } from "vue-router";
+import { useIsAdmin } from "@/composables/useIsAdmin";
 import { normalizeSettingsPath } from "@/pages/Settings/settingsNavUtils";
 import {
   Collapsible,
@@ -32,6 +33,7 @@ const props = defineProps({
   settingsActivePane: String,
 });
 const router = useRouter();
+const isAdmin = useIsAdmin();
 
 // Use localStorage to persist the state of the collapsibles
 const systemManagementIsOpen = ref(
@@ -101,11 +103,15 @@ const sections = computed(() => [
     heading: "Security & Access",
     openState: securityAccessIsOpen,
     items: [
-      {
-        title: "Security Center",
-        href: "/settings/security",
-        icon: ShieldCheck,
-      },
+      ...(isAdmin.value
+        ? [
+            {
+              title: "Security Center",
+              href: "/settings/security",
+              icon: ShieldCheck,
+            },
+          ]
+        : []),
       {
         title: "Device Credentials",
         href: "/settings/credentials",

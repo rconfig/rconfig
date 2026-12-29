@@ -1,10 +1,12 @@
 <script setup>
 import { computed, onMounted } from "vue";
 import { ExternalLink, Play, RefreshCw, SearchX, ShieldCheck } from "lucide-vue-next";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import Loading from "@/pages/Shared/Loaders/Loading.vue";
+import { useIsAdmin } from "@/composables/useIsAdmin";
 import { useSecurityReview } from "./useSecurityReview";
 import { NEEDS_ACTION, relativeAge, runLabel, toggleStatus } from "./securityReview";
 import SecurityPostureStrip from "./SecurityPostureStrip.vue";
@@ -13,7 +15,9 @@ import SecurityAboutCard from "./SecurityAboutCard.vue";
 
 /**
  * Settings > Security Center: replaces the old Settings > Security page.
+ * Admin only. The server enforces this; here we avoid requests that would return 403.
  */
+const isAdmin = useIsAdmin();
 const review = useSecurityReview();
 const { isLoading, loadError, data, report, counts, filtered, groupOptions, filters, task, taskError, isRunning, notifySaving, notifyError } = review;
 
@@ -23,7 +27,7 @@ const buttonLabel = computed(() => runLabel(isRunning.value, task.value?.status)
 const showsNeedsAction = computed(() => filters.statuses.join() === NEEDS_ACTION.join() && filters.groups.length === 0);
 
 onMounted(() => {
-	review.load();
+	if (isAdmin.value) review.load();
 });
 
 function selectStatus(status) {
@@ -51,7 +55,17 @@ const statusSelectValue = computed(() => {
 </script>
 
 <template>
+	<Alert
+		v-if="!isAdmin"
+		data-testid="security-admin-only"
+	>
+		<AlertTitle>Admin account required</AlertTitle>
+		<AlertDescription>
+			Only Admin accounts can open the Security Center.
+		</AlertDescription>
+	</Alert>
 	<div
+		v-else
 		class="flex justify-center w-full"
 		data-testid="security-review-panel"
 	>
@@ -256,7 +270,7 @@ const statusSelectValue = computed(() => {
 								class="text-sm font-medium"
 							>Email me when a check starts failing</label>
 							<p class="text-xs text-muted-foreground mt-1">
-								One email when a check starts failing and one when it passes again, sent to users who get notifications. Warnings never email.
+								One email when a check starts failing and one when it passes again, sent to Admins who get notifications. Warnings never email.
 							</p>
 							<p
 								v-if="notifyError"

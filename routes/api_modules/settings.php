@@ -25,11 +25,13 @@ Route::prefix('settings')->group(function () {
     Route::get('/test-notification', 'SettingEmailController@TestMailNotifications')->middleware('admin');
     Route::get('/schedule/list', 'ScheduleController@list');
 
-    /* SECURITY CENTER */
-    Route::get('/security-review', 'SecurityReviewController@index');
-    Route::post('/security-review/run', 'SecurityReviewController@run')->middleware('throttle:security-review-run');
-    Route::get('/security-review/tasks/{token}', 'SecurityReviewController@task');
-    Route::put('/security-review/notify', 'SecurityReviewController@updateNotify');
+    /* SECURITY CENTER. Admin only: the report covers accounts and API tokens, which only Admins manage. */
+    Route::middleware('admin')->group(function () {
+        Route::get('/security-review', 'SecurityReviewController@index');
+        Route::post('/security-review/run', 'SecurityReviewController@run')->middleware('throttle:security-review-run');
+        Route::get('/security-review/tasks/{token}', 'SecurityReviewController@task');
+        Route::put('/security-review/notify', 'SecurityReviewController@updateNotify');
+    });
 
     /* CONFIG COMPARE OPTIONS */
     Route::get('/compare-options', 'CompareOptionsController@index');

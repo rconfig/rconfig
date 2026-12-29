@@ -4,6 +4,7 @@ use App\Casts\EncryptStringCast;
 use App\Exports\ModelExport;
 use App\Http\Controllers\Api\ExportController;
 use App\Models\Device;
+use App\Models\SecurityCheckRun;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\File;
@@ -111,17 +112,30 @@ test('it can export a table', function () {
     expect($csv)->toContain('export-listed-user');
 });
 
-test('a standard user is not offered the users table but keeps every other table', function () {
+test('a standard user is not offered the admin only tables but keeps every other table', function () {
     $tables = $this->get('/api/settings/export/list-tables')->assertOk()->json('data.tables');
 
-    expect($tables)->toBeList()->not->toContain('users');
-    expect($tables)->toEqualCanonicalizing(array_values(array_diff(ExportController::exportableTables(), ['users'])));
+    expect($tables)->toBeList()->not->toContain('users')->not->toContain('security_check_runs');
+    expect($tables)->toEqualCanonicalizing(array_values(array_diff(ExportController::exportableTables(), ['users', 'security_check_runs'])));
 });
 
 test('a standard user cannot export the users table', function () {
     $this->get('/api/settings/export/get-table/users')->assertForbidden();
 
     expect(Storage::disk('rconfig_exports')->allFiles())->toBe([]);
+});
+
+test('only an admin can export the security check runs table', function () {
+    SecurityCheckRun::query()->delete();
+    SecurityCheckRun::factory()->create();
+
+    $this->get('/api/settings/export/get-table/security_check_runs')->assertForbidden();
+    expect(Storage::disk('rconfig_exports')->allFiles())->toBe([]);
+
+    $this->actingAs(User::factory()->create(['role' => 'Admin']));
+
+    $this->get('/api/settings/export/get-table/security_check_runs')->assertOk();
+    Storage::disk('rconfig_exports')->assertExists('security_check_runs.csv');
 });
 
 test('a standard user can still export other tables', function () {

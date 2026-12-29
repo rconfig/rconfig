@@ -2,8 +2,10 @@
 import { ref, computed } from "vue";
 import { Menubar, MenubarItem, MenubarMenu, MenubarContent, MenubarTrigger, MenubarSub, MenubarSubContent, MenubarSubTrigger } from "@/components/ui/menubar";
 import { useRouter } from "vue-router";
+import { useIsAdmin } from "@/composables/useIsAdmin";
 
 const router = useRouter();
+const isAdmin = useIsAdmin();
 
 // Define the sections with their items and collapsible states
 const sections = computed(() => [
@@ -29,10 +31,14 @@ const sections = computed(() => [
 		heading: "Security & Access",
 		openState: ref(false),
 		items: [
-			{
-				title: "Security Center",
-				href: "/settings/security",
-			},
+			...(isAdmin.value
+				? [
+					{
+						title: "Security Center",
+						href: "/settings/security",
+					},
+				]
+				: []),
 			{
 				title: "Device Credentials",
 				href: "/settings/credentials",

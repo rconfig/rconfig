@@ -34,19 +34,26 @@ test('it downloads a file that lives in the export directory', function () {
     expect($response->streamedContent())->toBe(EXPORT_CONTENTS);
 });
 
-test('it refuses a standard user an existing users export', function (string $filename) {
-    withUsersExport(function () use ($filename) {
+test('it refuses a standard user an existing admin only export', function (string $export, string $filename) {
+    withExport($export, function () use ($filename) {
         $this->get('/download-export?filename=' . $filename . '&type=export')->assertForbidden();
     });
-})->with(['users.csv', 'nested/users.csv', 'users.csv/']);
+})->with([
+    ['users.csv', 'users.csv'],
+    ['users.csv', 'nested/users.csv'],
+    ['users.csv', 'users.csv/'],
+    ['security_check_runs.csv', 'security_check_runs.csv'],
+    ['security_check_runs.csv', 'nested/security_check_runs.csv'],
+    ['security_check_runs.csv', 'security_check_runs.csv/'],
+]);
 
-test('it serves an existing users export to an admin', function () {
+test('it serves an existing admin only export to an admin', function (string $export) {
     $this->actingAs(User::factory()->create(['role' => 'Admin']));
 
-    withUsersExport(function () {
-        $this->get('/download-export?filename=users.csv&type=export')->assertOk()->assertDownload('users.csv');
+    withExport($export, function () use ($export) {
+        $this->get('/download-export?filename=' . $export . '&type=export')->assertOk()->assertDownload($export);
     });
-});
+})->with(['users.csv', 'security_check_runs.csv']);
 
 test('it refuses to traverse out of the export directory to the env file', function () {
     $response = $this->get('/download-export?filename=../../../../.env&type=export');
@@ -143,12 +150,12 @@ test('it requires an authenticated user', function () {
 });
 
 /**
- * Run the callback with a users export on disk. The name is fixed, so a real export may be
+ * Run the callback with this export on disk. The name is fixed, so a real export may be
  * here already: that file is used as it is and never deleted.
  */
-function withUsersExport(Closure $callback): void
+function withExport(string $filename, Closure $callback): void
 {
-    $path = export_path() . 'users.csv';
+    $path = export_path() . $filename;
     $created = ! File::exists($path);
 
     if ($created) {

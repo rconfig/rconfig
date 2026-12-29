@@ -13,7 +13,7 @@ beforeEach(function () {
     Queue::fake();
     app(SecurityTaskStatus::class)->releaseRun();
     SecurityCheckRun::query()->delete();
-    $this->user = User::factory()->create();
+    $this->user = User::factory()->create(['role' => 'Admin']);
 });
 
 afterEach(function () {
@@ -29,6 +29,21 @@ test('guests get 401 from every Security Center endpoint', function () {
 
     Queue::assertNothingPushed();
 });
+
+test('accounts without the Admin role get 403 from every Security Center endpoint', function (?string $role) {
+    SecurityCheckRun::factory()->create();
+    app(SecurityReviewSettings::class)->setNotify(true);
+    $token = app(SecurityTaskStatus::class)->create($this->user->id);
+    $this->actingAs(User::factory()->create(['role' => $role]));
+
+    $this->getJson('/api/settings/security-review')->assertForbidden()->assertJsonMissingPath('report');
+    $this->postJson('/api/settings/security-review/run')->assertForbidden();
+    $this->getJson("/api/settings/security-review/tasks/{$token}")->assertForbidden();
+    $this->putJson('/api/settings/security-review/notify', ['enabled' => false])->assertForbidden();
+
+    Queue::assertNothingPushed();
+    expect(app(SecurityReviewSettings::class)->notifyEnabled())->toBeTrue();
+})->with(['User', 'user', '']);
 
 test('index returns an empty report before any run, with the schedule and alert switch', function () {
     $this->actingAs($this->user)->getJson('/api/settings/security-review')
