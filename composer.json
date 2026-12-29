@@ -96,6 +96,13 @@
         "preferred-install": "dist",
         "sort-packages": true,
         "process-timeout": 6000,
+        "audit": {
+            "ignore": {
+                "GHSA-9wcx-p7hr-f935": "lightsaml rejects any DOCTYPE",
+                "GHSA-39hg-wfcm-v4wv": "lightsaml rejects RSA-1.5 key transport",
+                "GHSA-7mf5-fjj8-mvjc": "lightsaml rejects XPath transforms"
+            }
+        },
         "allow-plugins": {
             "pestphp/pest-plugin": true,
             "php-http/discovery": true
