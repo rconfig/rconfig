@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Exporting the users table is now limited to Admin accounts, and user data no longer includes SSO tokens.
 - Security Center, its alerts and the export of its results are now limited to Admin accounts.
 - Data Purge settings and run history are now limited to Admin accounts.
+- With credential masking on, standard users must re-enter a device's login to change its connection settings, and only Admins can assign credential sets or edit templates.
 - `update.sh`, `setup_supervisor.sh` and `setup_cron.sh` no longer run PHP application code or Composer as root.
 - Root now owns the application files, and the web user owns only `storage`, `bootstrap/cache` and `.env`.
 - `rconfig:check-worker-user` now also checks the ownership of the application files.

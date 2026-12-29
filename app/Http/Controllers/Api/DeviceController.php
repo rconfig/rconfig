@@ -7,6 +7,7 @@ use App\Http\Requests\StoreDeviceRequest;
 use App\Jobs\CheckDeviceReachabilityJob;
 use App\Jobs\DownloadConfigNowJob;
 use App\Models\Device;
+use App\Services\Device\StoredCredentialGuard;
 use App\Traits\MaskableCredentials;
 use App\Traits\RespondsWithHttpStatus;
 use Illuminate\Http\Request;
@@ -154,7 +155,9 @@ class DeviceController extends ApiBaseController
 
         /** A cloned device arrives with the source device's masked credentials. */
         $cloneSourceId = $request->integer('clone_source_id');
-        $updateArray = $this->restoreMaskedDeviceCredentials($updateArray, $cloneSourceId > 0 ? Device::find($cloneSourceId) : null);
+        $cloneSource = $cloneSourceId > 0 ? Device::find($cloneSourceId) : null;
+        app(StoredCredentialGuard::class)->ensureDeviceChangeAllowed($updateArray, $cloneSource);
+        $updateArray = $this->restoreMaskedDeviceCredentials($updateArray, $cloneSource);
 
         $model = parent::storeResource($updateArray, 1);
 
@@ -199,7 +202,9 @@ class DeviceController extends ApiBaseController
             }
         }
 
-        $updateArray = $this->restoreMaskedDeviceCredentials($updateArray, Device::find($id));
+        $stored = Device::find($id);
+        app(StoredCredentialGuard::class)->ensureDeviceChangeAllowed($updateArray, $stored);
+        $updateArray = $this->restoreMaskedDeviceCredentials($updateArray, $stored);
 
         $model = parent::updateResource($id, $updateArray, 1);
 

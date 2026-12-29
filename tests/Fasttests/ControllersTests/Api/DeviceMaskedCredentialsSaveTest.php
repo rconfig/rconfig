@@ -27,6 +27,7 @@ beforeEach(function () {
 
     $this->device = Device::factory()->create([
         'device_category_id' => $this->category->id,
+        'device_template' => $this->template->id,
         'device_cred_id' => 0,
         'device_username' => 'netadmin',
         'device_password' => 'Secret-Pass-1',
@@ -160,7 +161,8 @@ test('submitted values are saved as sent when masking is off', function () {
     ]);
 });
 
-test('cloning a device copies the source credentials, not the masked text, when masking is on', function () {
+test('an Admin cloning a device copies the source credentials, not the masked text, when masking is on', function () {
+    $this->actingAs(User::factory()->create(['role' => 'Admin']));
     config(['rConfig.mask_device_credentials' => true]);
 
     $payload = deviceFormPayload($this->device, [
@@ -177,7 +179,8 @@ test('cloning a device copies the source credentials, not the masked text, when 
     ]);
 });
 
-test('a clone keeps credentials typed in the form when masking is on', function () {
+test('an Admin clone keeps credentials typed in the form when masking is on', function () {
+    $this->actingAs(User::factory()->create(['role' => 'Admin']));
     config(['rConfig.mask_device_credentials' => true]);
 
     $payload = deviceFormPayload($this->device, [
